@@ -43,6 +43,19 @@ Only do this when you are the treasury's agent, or when its owner asked you to p
 
 Doing nothing is a good decision when nothing would improve. Moving for less than half a percent a year is not worth the gas.
 
+### In a copy of the Ballast repository
+
+Nobody has to handle the transaction there. When `prepare_decision` has accepted your plan, write it to `web/decision.json` in place of step 6:
+
+    {
+      "treasury": "0x...",
+      "block": 1234567,
+      "moves": [{ "do": "deposit", "vault": "v1", "usd": 21000 }],
+      "reason": "..."
+    }
+
+`block` is `read_at_block` from the `get_treasury` answer you decided on. Then ask the user to run `npm run sign` in `web/`. It checks the decision again, shows it, asks for the agent's key in the user's own terminal and sends it. The key is never yours to ask for, read or store.
+
 ## The reason
 
 It is stored on chain with the decision and cannot be changed or removed. Write one to four short sentences with the amounts and dates that decided it. Leave out names of people and anything the owner would not want to see in public.

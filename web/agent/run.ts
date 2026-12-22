@@ -3,32 +3,22 @@
 // It thinks with Claude when it finds Anthropic credentials (ANTHROPIC_API_KEY or a sign-in), and goes by the rules alone otherwise.
 // TREASURY limits it to one treasury, THINK_PER_ROUND caps how many it may think about each round.
 // DEPLOYMENT points at another deployment file, RPC_URL at another node.
-import { readFileSync } from "node:fs";
 import Anthropic from "@anthropic-ai/sdk";
-import { createPublicClient, createWalletClient, formatUnits, http, zeroAddress, type Address, type PublicClient } from "viem";
+import { createWalletClient, formatUnits, zeroAddress, type Address } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { readKey } from "../scripts/key.ts";
 import { visit, type Agent } from "../src/lib/agent.ts";
 import { explain } from "../src/lib/refusal.ts";
 import { treasuryAbi } from "../src/lib/abi.ts";
-import { chainById } from "../src/lib/chains.ts";
 import { MODEL, type Brain } from "../src/lib/treasurer.ts";
-import { findTreasuries, type Deployment } from "../src/lib/treasury.ts";
+import { findTreasuries } from "../src/lib/treasury.ts";
+import { chain, client, deployment, transport } from "./network.ts";
 
 const dry = process.argv.includes("--dry");
 const once = process.argv.includes("--once") || dry;
 const number = (name: string, normal: number) => Number(process.env[name] || normal);
 const everyMs = number("EVERY_SECONDS", 300) * 1000;
-
-const deployment = JSON.parse(
-  readFileSync(process.env.DEPLOYMENT ?? new URL("../src/lib/deployment.json", import.meta.url), "utf8"),
-) as Deployment;
-if (!deployment.factory) throw new Error("No deployment found. Run npm run deploy first.");
-const chain = chainById(deployment.chainId);
 const only = process.env.TREASURY as Address | undefined;
-const transport = http(process.env.RPC_URL);
-const client = createPublicClient({ chain, transport, pollingInterval: 1_000 }) as PublicClient;
-if ((await client.getChainId()) !== chain.id) throw new Error(`RPC is not ${chain.name}`);
 
 const account = dry ? null : privateKeyToAccount(await readKey("AGENT_KEY", console.log, "the agent's"));
 if (account) {

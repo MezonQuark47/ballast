@@ -1,12 +1,13 @@
 // Local only: a month in the life of the demo treasury on a private chain, with a scripted model in place of Claude.
 // Usage: node scripts/scenario.ts [--keep]. With --keep the chain stays up afterwards, so the site can be opened on it.
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { parseAbi, type PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
+import { treasuryAbi } from "../src/lib/abi.ts";
 import { DAY, totalOf } from "../src/lib/facts.ts";
 import { MOVE_KINDS, readDecisions, readTreasury, type Deployment } from "../src/lib/treasury.ts";
 import { AGENT_KEY, OWNER_KEY, startAnvil } from "./anvil.ts";
@@ -142,7 +143,23 @@ r = await tend("Trade credit runs low on cash", { reason: "Trade credit has litt
 assert.ok(kinds(r).includes("Pull"));
 assert.ok(r.s.vaults[1].held * 4n <= r.s.vaults[1].free + 10_000_000n);
 
-console.log(`\nAll good. ${r.last.id + 1} decisions, ${asked} questions to the model.`);
+// 8. Somebody else decides, such as Claude Code. The agent's key signs it once, and only while the owner's words are the same.
+const written = fileURLToPath(new URL("../.deploy.decision.json", import.meta.url));
+const sign = (block: number) => {
+  writeFileSync(written, JSON.stringify({ block, moves: [{ do: "pull", vault: "v2", usd: 500 }], reason: "$500 more in cash for a small repair." }));
+  return run(["agent/sign.ts", written], { AGENT_KEY, RPC_URL: url, DEPLOYMENT: fileURLToPath(file) });
+};
+console.log(`\nA decision made elsewhere\n${(await sign(r.s.block)).trim().replace(/^/gm, "  ")}`);
+const [signed] = await readDecisions(client, treasury, 1);
+assert.deepEqual([signed.byAgent, signed.seenBlock, signed.reason], [true, r.s.block, "$500 more in cash for a small repair."]);
+assert.equal(MOVE_KINDS[signed.moves[0].kind], "Pull");
+await assert.rejects(sign(r.s.block), /already on chain/);
+const before = (await readTreasury(client, d, treasury)).block;
+const hash = await wallet.writeContract({ account: owner, address: treasury, abi: treasuryAbi, functionName: "setMandate", args: ["Everything stays in cash."] });
+assert.equal((await chain.waitForTransactionReceipt({ hash })).status, "success");
+await assert.rejects(sign(before), /rewritten the instructions/);
+
+console.log(`\nAll good. ${signed.id + 1} decisions, ${asked} questions to the model.`);
 server.close();
 if (process.argv.includes("--keep")) {
   console.log(`The chain stays up at ${url}. Press Ctrl+C to stop it.`);

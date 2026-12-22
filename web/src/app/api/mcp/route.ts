@@ -5,15 +5,13 @@ import { encodeFunctionData, isAddress, type Address, type Hex } from "viem";
 import { z } from "zod";
 import { factoryAbi } from "@/lib/abi";
 import { checkAnswer, treasuryAnswer } from "@/lib/answers";
-import { describe, dollars } from "@/lib/brief";
+import { dollars } from "@/lib/brief";
+import { prepare } from "@/lib/decision";
 import { deployment } from "@/lib/deployment";
 import { offer } from "@/lib/draft";
-import { apply, situation, vaultOf } from "@/lib/facts";
-import { plan } from "@/lib/planner";
-import { explain } from "@/lib/refusal";
+import { vaultOf } from "@/lib/facts";
 import { chain, isTreasury } from "@/lib/server";
-import { fit, tryMoves } from "@/lib/treasurer";
-import { MOVE_KINDS, actCall, readDecisions, readTreasury, toCalls } from "@/lib/treasury";
+import { MOVE_KINDS, readDecisions, readTreasury, withBuffer } from "@/lib/treasury";
 
 const address = z.string().refine((x) => isAddress(x, { strict: false }), "Not an address").describe("0x address");
 const moves = z.array(z.object({
@@ -88,18 +86,8 @@ const handler = createMcpHandler((server) => {
     description: "Builds one unsigned transaction with your moves, everything that has to happen now (bills, exits, refills) and your reason. The sender must be the treasury's agent or owner. The contract stores the reason for good and refuses anything outside the owner's limits.",
     inputSchema: z.object({ treasury: address, from: address, moves, reason: z.string().min(1).max(1_000).describe("Why, in plain words. Public and permanent.") }),
   }, guard(async (a) => {
-    const f = await load(a.treasury);
-    const p = plan(f);
-    const t = tryMoves(p.after, a.moves);
-    if (t.problems.length) return problem(t.problems.join(" "));
-    const actions = [...p.must, ...t.actions];
-    const call = actCall(f, situation(apply(f, actions).facts), fit(a.reason), await toCalls(chain, f, actions));
-    try {
-      const gas = await chain.estimateContractGas({ ...call, account: a.from as Address });
-      return say({ chainId: deployment.chainId, from: a.from, to: call.address, value: "0", gas: String((gas * 12n) / 10n), data: encodeFunctionData(call) as Hex, does: actions.map((x) => describe(f, x)) });
-    } catch (e) {
-      return problem(explain(e));
-    }
+    const { call, gas, does } = await prepare(chain, await load(a.treasury), a.from as Address, a.moves, a.reason);
+    return say({ chainId: deployment.chainId, from: a.from, to: call.address, value: "0", gas: String(withBuffer(gas)), data: encodeFunctionData(call) as Hex, does });
   }));
 }, { serverInfo: { name: "ballast", version: "1.0.0" } });
 

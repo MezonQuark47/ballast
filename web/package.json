@@ -9,6 +9,7 @@
     "lint": "eslint",
     "test": "node --test src/lib/*.test.ts",
     "agent": "node agent/run.ts",
+    "sign": "node agent/sign.ts",
     "eval": "node scripts/eval.ts",
     "scenario": "node scripts/scenario.ts",
     "deploy": "node scripts/deploy.ts",

@@ -42,3 +42,6 @@ next-env.d.ts
 
 # deploy script state
 .deploy.*.json
+
+# a decision waiting for the agent's signature
+/decision.json

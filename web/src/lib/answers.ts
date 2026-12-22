@@ -8,7 +8,7 @@ export function treasuryAnswer(f: Facts) {
   const p = plan(f);
   return {
     mandate: f.mandate, owner: f.owner, agent: f.agent, limits: f.limits, ...report(f),
-    has_to_happen: p.must.map((s) => `${describe(f, s)}: ${s.why}`), remarks: p.notes,
+    has_to_happen: p.must.map((s) => `${describe(f, s)}: ${s.why}`), remarks: p.notes, read_at_block: f.block,
   };
 }
 

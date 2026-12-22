@@ -116,8 +116,8 @@ export async function visit(agent: Agent, address: Address): Promise<Visit> {
   return { ...result, outcome: "sent", hash: await send(agent, call, gas) };
 }
 
-async function send(agent: Agent, call: Parameters<PublicClient["estimateContractGas"]>[0], known: bigint): Promise<Hex> {
-  const { client, wallet, report } = agent;
+/** Sends a call and waits until it is on chain. Without a known gas it is estimated here, which also tries the call once more. */
+export async function send({ client, wallet, report }: Pick<Agent, "client" | "wallet" | "report">, call: Parameters<PublicClient["estimateContractGas"]>[0], known: bigint): Promise<Hex> {
   const account = wallet!.account;
   const gas = withBuffer(known || await client.estimateContractGas({ ...call, account }));
   const hash = await wallet!.writeContract({ ...call, account, chain: wallet!.chain, gas } as Parameters<NonNullable<typeof wallet>["writeContract"]>[0]);

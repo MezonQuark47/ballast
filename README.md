@@ -74,7 +74,7 @@ Withdrawals work even when a vault is short: a Morpho vault pays from its idle c
 
 - `contracts/`: `Treasury`, `TreasuryFactory`, `Calendar`, the demo money and vaults, Foundry tests
 - `web/src/lib/`: the agent. `planner.ts` holds the rules, `treasurer.ts` the model's part, `agent.ts` one visit, `chat.ts` and `draft.ts` the conversation and the opening form
-- `web/agent/run.ts`: visits every treasury that chose this agent
+- `web/agent/run.ts`: visits every treasury that chose this agent. `sign.ts` signs a decision made elsewhere
 - `web/src/sea/`, `web/src/site/`, `web/src/desk/`: the 3D water, the front page and the app
 - `skills/ballast/`: the skill for other agents
 
@@ -103,6 +103,15 @@ npm run eval              # the nine situations
 ```
 
 After a sign-in, start the site with `ANTHROPIC_PROFILE=default` so that it uses it. `TREASURER_MODEL` picks another Claude model and `TREASURER_EFFORT` how long it thinks.
+
+For a treasury of your own, Claude Code can do the thinking without an API key. It works through the site's MCP tools and writes its decision to a file. You sign it with the agent's key, which Claude never sees:
+
+```bash
+npm run build && npm start      # in web/, leave it running
+claude mcp add --transport http ballast http://localhost:3000/api/mcp    # once, in the repository's folder
+claude "Read skills/ballast/SKILL.md, then look after the demo treasury"
+npm run sign                    # in web/: shows the decision, asks for the agent's key and sends it
+```
 
 ### Deploy to Atlantic
 
