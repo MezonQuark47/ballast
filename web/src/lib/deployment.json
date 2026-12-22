@@ -1,1 +1,39 @@
-{ "agent": "0xAB136FeCB5cD42ea476664CEcAf2D95C095bc2Ba" }
+{
+  "chainId": 688689,
+  "factory": "0x481c93a30eba1c9fa7ff6e001de40a4342f394a6",
+  "usdc": "0x81e0c4d8bbba071de9fea781f96136eebf5e57ec",
+  "vaults": [
+    {
+      "address": "0x33efb831ba7b8dab944c999f7f0208222199d5c4",
+      "name": "Demo T-Bill Vault",
+      "maxBps": 4000,
+      "group": 0
+    },
+    {
+      "address": "0x2055c311600e26e4329b8d017f7d734aeebcccdf",
+      "name": "Demo Trade Credit Vault",
+      "maxBps": 3000,
+      "group": 1
+    },
+    {
+      "address": "0x81b2f3910d5babedbf5568b46b96cd22acba9ea5",
+      "name": "Demo Consumer Credit Vault",
+      "maxBps": 2000,
+      "group": 0
+    },
+    {
+      "address": "0x02159cd0c45c2ece60c55c6792f3ca5a80d2a0ec",
+      "name": "Demo Private Credit Vault",
+      "maxBps": 2500,
+      "group": 1
+    }
+  ],
+  "groups": [
+    {
+      "name": "Business loans",
+      "maxBps": 4000
+    }
+  ],
+  "agent": "0xAB136FeCB5cD42ea476664CEcAf2D95C095bc2Ba",
+  "demo": "0x3Cb461E9b6954c3Bf889B4a3f2fA24157165AC60"
+}
