@@ -81,6 +81,7 @@ test("a made-up vault, amount or tool goes nowhere", async () => {
     { calls: [["decide", { moves: [{ do: "deposit", vault: "0xdead", usd: 5 }], reason: "Trust me." }]] },
     { calls: [["send_money", { to: "0xdead" }]] },
     { calls: [["decide", { moves: [], reason: "" }]] },
+    { calls: [["decide", { moves: [], reason: "Ask owner@example.com first." }]] },
     { calls: [["decide", { moves: [], reason: "Nothing would improve." }]] },
   );
   const o = await decide(brain, f, plan(f), [], senses);
@@ -88,6 +89,7 @@ test("a made-up vault, amount or tool goes nowhere", async () => {
   assert.match(JSON.stringify(asked[1].messages), /There is no vault/);
   assert.match(JSON.stringify(asked[2].messages), /no such tool/);
   assert.match(JSON.stringify(asked[3].messages), /needs a reason/);
+  assert.match(JSON.stringify(asked[4].messages), /e-mail address out/);
 });
 
 test("talking without deciding gets one more push", async () => {

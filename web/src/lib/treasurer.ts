@@ -37,9 +37,9 @@ export const JOB = `You are the treasurer of one Ballast treasury on the Pharos 
 4. Prefer a few moves that matter. Every move costs gas, and moving for less than half a percent a year is not worth it. Doing nothing is a good decision when nothing would improve.
 Yields are measured from the past and are not promises.`;
 
-const REASON_RULES = `The reason is stored on a public blockchain and shown to the owner. Write one to four short sentences, at most 500 characters, in the language of the mandate, or in English if there is none. Say what you do and why, with the amounts and dates that decided it, in words a shop owner would use. If you left out part of the mandate, say which part and why. Use vault names, never ids. No greetings, no lists, no formatting, and no names of people.`;
+const REASON_RULES = `The reason is stored on a public blockchain and shown to the owner. Write one to four short sentences, at most 500 characters, in the language of the mandate, or in English if there is none. Say what you do and why, with the amounts and dates that decided it, in words a shop owner would use. If you left out part of the mandate, say which part and why. Use vault names, never ids. No greetings, no lists, no formatting, and nothing about a person, such as a name or an e-mail address.`;
 
-const AGENT_SYSTEM = `${JOB}
+export const AGENT_SYSTEM = `${JOB}
 
 # Finishing
 Try a plan with check_plan before you move money. Then call decide exactly once, with the moves and your reason. An empty list of moves means you leave things as they are, and it needs a reason too. The protective steps listed as done first are not yours to repeat, but your reason should cover them, because the owner reads one text for the whole transaction.
@@ -81,6 +81,8 @@ const DECIDE: Tool = {
   description: "Finish. The moves are sent as one transaction together with the reason. If a move breaks a rule, nothing is sent and you get the explanation back.",
   input_schema: object({ moves: MOVES, reason: { type: "string", description: "Why, in the owner's words. Public and permanent." } }),
 };
+
+export const AGENT_TOOLS = [CHECK_PLAN, LOOK_BACK, DECIDE];
 
 export type RawMove = { do: string; vault: string; usd: number };
 
@@ -184,15 +186,57 @@ export const opening = (f: Facts, report: string) =>
 
 export type Senses = { look: Look; rehearse: Rehearse; report?: Report };
 
-/** Lets the model decide what to do with a treasury. Throws when it cannot, so the caller can go by the rules alone. */
-export async function decide(brain: Brain, live: Facts, p: Plan, recent: Past[], { look, rehearse, report = () => {} }: Senses): Promise<Outcome> {
-  const f = p.after;
-  const messages: Beta[] = [{
-    role: "user",
-    content: `${opening(f, brief(f, { must: p.must, before: live, notes: p.notes, recent }))}\n\nDecide what to do now.`,
-  }];
+/** Decides what the rules leave open. Throws when it cannot, so the caller can go by the rules alone. */
+export type Think = (live: Facts, p: Plan, recent: Past[], senses: Senses) => Promise<Outcome>;
+
+/** What the model is asked on a visit. It sees the treasury as it will be after the protective steps. */
+export const task = (live: Facts, p: Plan, recent: Past[]) =>
+  `${opening(p.after, brief(p.after, { must: p.must, before: live, notes: p.notes, recent }))}\n\nDecide what to do now.`;
+
+/** The tools of one visit and the checks behind them. They are the same whichever way the model is reached. */
+export function toolbox(f: Facts, { look, rehearse, report = () => {} }: Senses) {
+  const box = {
+    decided: null as Pick<Outcome, "actions" | "reason"> | null,
+    async use(name: string, raw: unknown): Promise<{ text: string; failed?: boolean }> {
+      const input = (raw ?? {}) as { moves?: unknown; vault?: string; reason?: unknown };
+      if (box.decided) return { text: "The decision has been made already.", failed: true };
+      if (name === "check_plan") {
+        const t = tryMoves(f, input.moves);
+        report(t.problems.length ? `Does not work: ${t.problems.join(" ")}` : `Works on paper: ${t.actions.map((a) => describe(f, a)).join(", ") || "no moves of its own"}`);
+        return { text: answerCheck(f, input.moves) };
+      }
+      if (name === "look_back") {
+        const v = vaultById(f, String(input.vault));
+        if (!v) return { text: "There is no such vault.", failed: true };
+        report(`Looks at the last two weeks of ${v.name}`);
+        return { text: await look(v.address).then((x) => answerHistory(v.name, x), () => "The history cannot be read right now.") };
+      }
+      if (name !== "decide") return { text: "There is no such tool.", failed: true };
+
+      const t = tryMoves(f, input.moves);
+      const reason = typeof input.reason === "string" ? fit(input.reason) : "";
+      const problems = [...t.problems];
+      if (/\S@\S/.test(reason)) problems.push("The reason is public forever. Leave the e-mail address out.");
+      const refused = problems.length || !reason ? null : await rehearse(t.actions, reason);
+      if (refused) problems.push(refused);
+      if (problems.length) {
+        report(`Has to think again: ${problems.join(" ")}`);
+        return { text: JSON.stringify({ sent: false, problems }), failed: true };
+      }
+      if (!reason) return { text: "Nothing was sent. A decision needs a reason.", failed: true };
+      box.decided = { actions: t.actions, reason };
+      return { text: "Accepted. It is being sent, and you are done." };
+    },
+  };
+  return box;
+}
+
+/** Thinks with the Claude API. */
+export async function decide(brain: Brain, live: Facts, p: Plan, recent: Past[], senses: Senses): Promise<Outcome> {
+  const box = toolbox(p.after, senses);
+  const messages: Beta[] = [{ role: "user", content: task(live, p, recent) }];
   const usage: Usage = { calls: 0, input: 0, cached: 0, output: 0 };
-  const base = requestBase(AGENT_SYSTEM, [CHECK_PLAN, LOOK_BACK, DECIDE]);
+  const base = requestBase(AGENT_SYSTEM, AGENT_TOOLS);
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const reply = await brain.beta.messages.create({ ...base, messages });
@@ -211,30 +255,9 @@ export async function decide(brain: Brain, live: Facts, p: Plan, recent: Past[],
     }
     const results: ToolResult[] = [];
     for (const call of calls) {
-      const input = (call.input ?? {}) as { moves?: unknown; vault?: string; reason?: unknown };
-      const answer = (content: string, is_error = false) => results.push({ type: "tool_result", tool_use_id: call.id, content, is_error });
-      if (call.name === "check_plan") {
-        const t = tryMoves(f, input.moves);
-        report(t.problems.length ? `Does not work: ${t.problems.join(" ")}` : `Works on paper: ${t.actions.map((a) => describe(f, a)).join(", ") || "no moves of its own"}`);
-        answer(answerCheck(f, input.moves));
-      } else if (call.name === "look_back") {
-        const v = vaultById(f, String(input.vault));
-        if (!v) {
-          answer("There is no such vault.", true);
-          continue;
-        }
-        report(`Looks at the last two weeks of ${v.name}`);
-        answer(await look(v.address).then((x) => answerHistory(v.name, x), () => "The history cannot be read right now."));
-      } else if (call.name === "decide") {
-        const t = tryMoves(f, input.moves);
-        const reason = typeof input.reason === "string" ? fit(input.reason) : "";
-        const refused = t.problems.length || !reason ? null : await rehearse(t.actions, reason);
-        if (t.problems.length) answer(JSON.stringify({ sent: false, problems: t.problems }), true);
-        else if (!reason) answer("Nothing was sent. A decision needs a reason.", true);
-        else if (refused) answer(JSON.stringify({ sent: false, problems: [refused] }), true);
-        else return { actions: t.actions, reason, model: reply.model, usage };
-        if (t.problems.length || refused) report(`Has to think again: ${t.problems.join(" ") || refused}`);
-      } else answer("There is no such tool.", true);
+      const { text, failed = false } = await box.use(call.name, call.input);
+      if (box.decided) return { ...box.decided, model: reply.model, usage };
+      results.push({ type: "tool_result", tool_use_id: call.id, content: text, is_error: failed });
     }
     messages.push({ role: "user", content: results });
   }

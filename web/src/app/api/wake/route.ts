@@ -5,6 +5,7 @@ import { visit } from "@/lib/agent";
 import { atlantic } from "@/lib/chains";
 import { deployment, rpcUrl } from "@/lib/deployment";
 import { allowed, anthropic, chain, isTreasury, lines, modelIsOn, refuse } from "@/lib/server";
+import { decide } from "@/lib/treasurer";
 import { servedBy } from "@/lib/treasury";
 
 export const maxDuration = 300;
@@ -26,7 +27,7 @@ export async function POST(request: Request) {
     const result = await visit({
       client: chain, deployment, restHours: 0, // whoever asks gets an answer, and the limit above keeps the cost down
       wallet: createWalletClient({ account, chain: atlantic, transport: http(rpcUrl) }),
-      brain: modelIsOn ? anthropic() : null,
+      think: modelIsOn ? decide.bind(null, anthropic()) : null,
       // The reason and the hash come with the last event.
       report: (text) => { if (!/^(Reason|Sent): /.test(text)) send({ type: "step", text }); },
     }, address);

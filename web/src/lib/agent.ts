@@ -9,7 +9,7 @@ import { apply, situation, totalOf, type Action } from "./facts.ts";
 import { readHistory } from "./history.ts";
 import { plan, type Step } from "./planner.ts";
 import { explain } from "./refusal.ts";
-import { decide, plainReason, type Brain, type Report, type Usage } from "./treasurer.ts";
+import { plainReason, type Report, type Think, type Usage } from "./treasurer.ts";
 import { actCall, lastDecision, readDecisions, readTreasury, toCalls, withBuffer, type Deployment } from "./treasury.ts";
 
 const HOUR = 3_600;
@@ -20,7 +20,7 @@ export type Agent = {
   /** Without a wallet nothing is sent. */
   wallet: WalletClient<Transport, Chain, Account> | null;
   /** Without a model only the rules are at work. */
-  brain: Brain | null;
+  think: Think | null;
   report: Report;
   /** Called before each thought, so the caller can keep count. */
   onThink?: () => void;
@@ -37,7 +37,7 @@ export type Visit = { outcome: "quiet" | "sent" | "planned"; by: "model" | "rule
 const quiet: Visit = { outcome: "quiet", by: "rules", reason: "", moves: [] };
 
 export async function visit(agent: Agent, address: Address): Promise<Visit> {
-  const { client, deployment, wallet, brain, report } = agent;
+  const { client, deployment, wallet, think, report } = agent;
   const [state, last] = await Promise.all([readTreasury(client, deployment, address), lastDecision(client, address)]);
   const from = state.agent;
   const usd = (v: bigint) => `$${(Number(v) / 1e6).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
@@ -79,12 +79,12 @@ export async function visit(agent: Agent, address: Address): Promise<Visit> {
   const worthIt = totalOf(state) >= BigInt(agent.minThink ?? 100) * 1_000_000n;
 
   let chosen: { by: Visit["by"]; actions: Action[]; reason: string; usage?: Usage } | null = null;
-  if (brain && worthIt && rested && (p.must.length || isNew)) {
+  if (think && worthIt && rested && (p.must.length || isNew)) {
     report(p.must.length ? "Something has to be done. Thinking" : "Something is new. Thinking");
     agent.onThink?.();
     try {
       const recent = await readDecisions(client, address, 3);
-      const o = await decide(brain, state, p, recent, {
+      const o = await think(state, p, recent, {
         report,
         look: (vault) => readHistory(client, deployment.usdc, state.vaults.find((v) => v.address === vault)!),
         rehearse: (actions, reason) => build([...p.must, ...actions], reason, true).then(() => null, explain),
@@ -102,7 +102,7 @@ export async function visit(agent: Agent, address: Address): Promise<Visit> {
 
   const record: Hex[] = p.checkpoint ? [encodeFunctionData({ abi: treasuryAbi, functionName: "checkpoint" })] : [];
   if (!chosen) {
-    report(!brain && state.mandate && p.may.length ? "Nothing has to be done. The spare cash waits, because the owner's instructions need the model" : "Nothing to do");
+    report(!think && state.mandate && p.may.length ? "Nothing has to be done. The spare cash waits, because the owner's instructions need the model" : "Nothing to do");
     if (record.length && wallet) await send(agent, { address, abi: treasuryAbi, functionName: "checkpoint" } as const, 0n);
     return quiet;
   }

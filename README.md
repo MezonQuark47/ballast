@@ -74,7 +74,7 @@ Withdrawals work even when a vault is short: a Morpho vault pays from its idle c
 
 - `contracts/`: `Treasury`, `TreasuryFactory`, `Calendar`, the demo money and vaults, Foundry tests
 - `web/src/lib/`: the agent. `planner.ts` holds the rules, `treasurer.ts` the model's part, `agent.ts` one visit, `chat.ts` and `draft.ts` the conversation and the opening form
-- `web/agent/run.ts`: visits every treasury that chose this agent. `sign.ts` signs a decision made elsewhere
+- `web/agent/run.ts`: visits every treasury that chose this agent. `claude-code.ts` lets Claude Code do its thinking, and `sign.ts` signs a decision made elsewhere
 - `web/src/sea/`, `web/src/site/`, `web/src/desk/`: the 3D water, the front page and the app
 - `skills/ballast/`: the skill for other agents
 
@@ -104,7 +104,15 @@ npm run eval              # the nine situations
 
 After a sign-in, start the site with `ANTHROPIC_PROFILE=default` so that it uses it. `TREASURER_MODEL` picks another Claude model and `TREASURER_EFFORT` how long it thinks.
 
-For a treasury of your own, Claude Code can do the thinking without an API key. It works through the site's MCP tools and writes its decision to a file. You sign it with the agent's key, which Claude never sees:
+For a treasury of your own, Claude Code can do the thinking on your Claude plan, without an API key. An agent that works for other people needs one.
+
+```bash
+npm run treasurer         # in web/: asks for the agent's key, then looks when you press Enter and every five minutes
+```
+
+It looks after the demo treasury unless `TREASURY` names another one, and thinks at most four times a day (`THINK_PER_DAY`). Claude Code gets three tools: try a plan, look back at a vault, and decide. It never sees the key, your files or your own instructions, and its decisions pass the same checks as any other.
+
+You can also let it work through the site's MCP tools. Then it writes its decision to a file, and you sign that yourself:
 
 ```bash
 npm run build && npm start      # in web/, leave it running
