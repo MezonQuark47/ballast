@@ -4,9 +4,9 @@
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { createPublicClient, createWalletClient, formatEther, http, zeroAddress, type Abi, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { factoryAbi, treasuryAbi } from "../src/lib/abi.ts";
+import { factoryAbi } from "../src/lib/abi.ts";
 import { atlantic } from "../src/lib/chains.ts";
-import { withBuffer, type Deployment } from "../src/lib/treasury.ts";
+import { openArgs, withBuffer, type Deployment } from "../src/lib/treasury.ts";
 import { readKey } from "./key.ts";
 
 const network = process.argv[2] ?? "atlantic";
@@ -82,9 +82,8 @@ for (const v of plan) {
   vaults.push({ address, name: v.name, maxBps: v.maxBps });
 }
 
-await send(factory, factoryAbi as unknown as Abi, "create", [agent, { minCashBps: 2_000, maxLossBps: 100, dailyCostBps: 10 }]);
+await send(factory, factoryAbi as unknown as Abi, "create", [...openArgs({ chainId: atlantic.id, factory, usdc, vaults }, agent)]);
 const demo = (await client.readContract({ address: factory, abi: factoryAbi, functionName: "createdBy", args: [account.address] }))[0];
-for (const v of vaults) await send(demo, treasuryAbi as unknown as Abi, "setVault", [v.address, v.maxBps]);
 await send(usdc, "DemoUSDC", "mint", [demo, 20_000_000_000n]);
 log(`${"Demo treasury".padEnd(16)} ${demo}`);
 if (agent === zeroAddress) log("The demo treasury has no agent. Set AGENT to give it one.");

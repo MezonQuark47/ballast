@@ -37,7 +37,10 @@ export const treasuryAbi = parseAbi([
 
 export const factoryAbi = parseAbi([
   "struct Limits { uint16 minCashBps; uint16 maxLossBps; uint16 dailyCostBps; }",
-  "function create(address agent, Limits limits) returns (address)",
+  "struct VaultCap { address vault; uint16 maxBps; }",
+  "function create(address agent, Limits limits, VaultCap[] vaults) returns (address)",
+  "function count() view returns (uint256)",
+  "function list(uint256 from, uint256 max) view returns (address[])",
   "function createdBy(address) view returns (address[])",
   "event TreasuryCreated(address indexed owner, address indexed treasury, address indexed agent)",
 ]);

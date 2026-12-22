@@ -64,7 +64,7 @@ contract SafetyTest is Test {
     DemoVault a;
 
     function setUp() public {
-        t = new Treasury(usdc, address(this), agent, Treasury.Limits(2_000, 100, 10));
+        t = new Treasury(usdc, address(this), agent, Treasury.Limits(2_000, 100, 10), new Treasury.VaultCap[](0));
         a = new DemoVault(usdc, "A", "A", address(this), 0);
         t.setVault(address(a), 5_000);
         usdc.mint(address(t), 10_000e6);

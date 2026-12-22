@@ -9,12 +9,12 @@ import {
   type Abi, type Address, type Hex, type PublicClient,
 } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { factoryAbi, treasuryAbi } from "../src/lib/abi.ts";
+import { factoryAbi } from "../src/lib/abi.ts";
 import { pharos } from "../src/lib/chains.ts";
 import { plan } from "../src/lib/planner.ts";
-import { readTreasury, type Deployment } from "../src/lib/treasury.ts";
+import { openArgs, readTreasury, type Deployment } from "../src/lib/treasury.ts";
 
-const RPC = "http://127.0.0.1:8545";
+const RPC = process.env.RPC_URL ?? "http://127.0.0.1:8545";
 const USDC: Address = "0xC879C018dB60520F4355C26eD1a6D572cdAC1815";
 const MORPHO: Address = "0x18573fA18fd17dDfD790B4a5B5b2977aad3b4Efb";
 const RESERVOIR: Address = "0x1275671CcbFf43D9A0676F70c22d99A9328a5842";
@@ -49,11 +49,8 @@ const d: Deployment = {
 const file = join(mkdtempSync(join(tmpdir(), "ballast-")), "deployment.json");
 writeFileSync(file, JSON.stringify(d));
 
-await done(await wallet.writeContract({ account: owner, address: factory, abi: factoryAbi, functionName: "create", args: [agent, { minCashBps: 2_000, maxLossBps: 50, dailyCostBps: 10 }] }));
+await done(await wallet.writeContract({ account: owner, address: factory, abi: factoryAbi, functionName: "create", args: openArgs(d, agent, { minCashBps: 2_000, maxLossBps: 50, dailyCostBps: 10 }) }));
 const [treasury] = await chain.readContract({ address: factory, abi: factoryAbi, functionName: "createdBy", args: [owner] });
-for (const v of d.vaults) {
-  await done(await wallet.writeContract({ account: owner, address: treasury, abi: treasuryAbi, functionName: "setVault", args: [v.address, v.maxBps] }));
-}
 // Test cash comes from Morpho's own balance. Its books do not change, so free cash reads the same.
 await done(await wallet.writeContract({ account: MORPHO, address: USDC, abi: erc20Abi, functionName: "transfer", args: [treasury, 400_000_000_000n] }));
 

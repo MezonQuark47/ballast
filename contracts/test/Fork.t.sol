@@ -24,7 +24,7 @@ contract ForkTest is Test {
 
     function setUp() public {
         vm.createSelectFork(vm.envOr("PHAROS_RPC", string("https://rpc.pharos.xyz")));
-        t = new Treasury(USDC, address(this), agent, Treasury.Limits(1_000, 50, 10));
+        t = new Treasury(USDC, address(this), agent, Treasury.Limits(1_000, 50, 10), new Treasury.VaultCap[](0));
         t.setVault(ROX_USDC, 5_000);
         t.setVault(ROX_RESERVOIR, 4_000);
         deal(address(USDC), address(t), 100_000e6);

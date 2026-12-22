@@ -35,6 +35,11 @@ contract Treasury is ReentrancyGuardTransient {
         uint16 dailyCostBps; // most value the agent's moves may lose to fees and rounding per day
     }
 
+    struct VaultCap {
+        address vault;
+        uint16 maxBps;
+    }
+
     enum Kind {
         Deposit,
         Pull,
@@ -110,7 +115,7 @@ contract Treasury is ReentrancyGuardTransient {
         _;
     }
 
-    constructor(IERC20 asset_, address owner_, address agent_, Limits memory limits_) {
+    constructor(IERC20 asset_, address owner_, address agent_, Limits memory limits_, VaultCap[] memory vaults_) {
         if (address(asset_) == address(0) || owner_ == address(0)) revert ZeroAddress();
         asset = asset_;
         owner = owner_;
@@ -118,6 +123,9 @@ contract Treasury is ReentrancyGuardTransient {
         agent = agent_;
         emit AgentSet(agent_);
         _setLimits(limits_);
+        for (uint256 i; i < vaults_.length; ++i) {
+            _setVault(vaults_[i].vault, vaults_[i].maxBps);
+        }
     }
 
     // ---------------------------------------------------------------- owner
@@ -146,6 +154,10 @@ contract Treasury is ReentrancyGuardTransient {
 
     /// @notice Approve a vault or change its cap. A cap of zero stops new deposits.
     function setVault(address vault, uint16 maxBps) external onlyOwner {
+        _setVault(vault, maxBps);
+    }
+
+    function _setVault(address vault, uint16 maxBps) private {
         if (maxBps > BPS) revert BadBps();
         VaultRule storage rule = rules[vault];
         if (!rule.allowed) {

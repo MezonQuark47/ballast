@@ -63,12 +63,14 @@ Deploy to Pharos Atlantic with a funded testnet key:
 
 ```bash
 cd web && npm run deploy   # asks for the key
-npm run agent -- --once    # demo treasury, asks for the agent's key
+npm run agent -- --once    # every treasury that chose this agent, asks for the agent's key
 ```
 
-The deploy also opens a demo treasury that anyone can view in the app without a wallet. Set `AGENT=0x...` to choose its agent, and `TREASURY=0x...` to run the agent on another treasury.
+The deploy also opens a demo treasury that anyone can view in the app without a wallet. `AGENT=0x...` sets the agent that treasuries opened in the app start with.
 
-To keep the agent running, `.github/workflows/agent.yml` checks the treasury every half hour. It stays off until the repository has a variable `AGENT_ON` set to `true` and a secret `AGENT_KEY`. Use a testnet key that holds nothing but gas.
+People who use the app need a wallet and nothing else. They open a treasury with one confirmation, with vaults, limits and agent already set. One agent process looks after every treasury that chose it, so nobody downloads code or hands over a key. Owners can switch the agent off or name their own at any time. The agent skips treasuries that hold vaults outside the deployment's list. `TREASURY=0x...` limits a run to one treasury.
+
+To keep the agent running, `.github/workflows/agent.yml` checks all of them every half hour. It stays off until the repository has a variable `AGENT_ON` set to `true` and a secret `AGENT_KEY`. Use a testnet key that holds nothing but gas.
 
 To watch the agent work with the live Morpho vaults, start a fork and run the scenario:
 

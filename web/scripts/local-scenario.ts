@@ -2,9 +2,9 @@
 // Usage: node scripts/local-scenario.ts open | loss | dry-up
 import { readFileSync } from "node:fs";
 import { createTestClient, createWalletClient, http, parseAbi, publicActions, type Address } from "viem";
-import { factoryAbi, treasuryAbi, usdcAbi } from "../src/lib/abi.ts";
+import { factoryAbi, usdcAbi } from "../src/lib/abi.ts";
 import { atlantic } from "../src/lib/chains.ts";
-import type { Deployment } from "../src/lib/treasury.ts";
+import { openArgs, type Deployment } from "../src/lib/treasury.ts";
 
 const transport = http("http://127.0.0.1:8545");
 const chain = createTestClient({ mode: "anvil", chain: atlantic, transport, pollingInterval: 200 }).extend(publicActions);
@@ -17,11 +17,8 @@ const done = async (hash: `0x${string}`) => {
 };
 
 if (process.argv[2] === "open") {
-  await done(await wallet.writeContract({ account: owner, address: d.factory, abi: factoryAbi, functionName: "create", args: [agent, { minCashBps: 2_000, maxLossBps: 100, dailyCostBps: 10 }] }));
+  await done(await wallet.writeContract({ account: owner, address: d.factory, abi: factoryAbi, functionName: "create", args: openArgs(d, agent) }));
   const t = (await chain.readContract({ address: d.factory, abi: factoryAbi, functionName: "createdBy", args: [owner] })).at(-1) as Address;
-  for (const v of d.vaults) {
-    await done(await wallet.writeContract({ account: owner, address: t, abi: treasuryAbi, functionName: "setVault", args: [v.address, v.maxBps] }));
-  }
   await done(await wallet.writeContract({ account: owner, address: d.usdc, abi: usdcAbi, functionName: "mint", args: [t, 20_000_000_000n] }));
   console.log(t);
 } else {

@@ -1,5 +1,5 @@
 import type { Address, PublicClient } from "viem";
-import { treasuryAbi, usdcAbi, vaultAbi } from "./abi.ts";
+import { factoryAbi, treasuryAbi, usdcAbi, vaultAbi } from "./abi.ts";
 import { readApy } from "./apy.ts";
 import { readExits } from "./free.ts";
 import type { Action, PlanInput, VaultInput } from "./planner.ts";
@@ -29,6 +29,30 @@ export type TreasuryState = Omit<PlanInput, "vaults"> & {
 
 export const nameOf = (d: Deployment, vault: Address) =>
   d.vaults.find((x) => x.address.toLowerCase() === vault.toLowerCase())?.name ?? `${vault.slice(0, 6)}…${vault.slice(-4)}`;
+
+export const DEFAULT_LIMITS = { minCashBps: 2_000, maxLossBps: 100, dailyCostBps: 10 };
+
+/** Arguments for opening a treasury with this deployment's vaults and the given agent. */
+export const openArgs = (d: Deployment, agent: Address, limits = DEFAULT_LIMITS) =>
+  [agent, limits, d.vaults.map((v) => ({ vault: v.address, maxBps: v.maxBps }))] as const;
+
+/** Every treasury that chose this agent. One that holds a vault we do not know is left out: its code could waste the agent's gas. */
+export async function findTreasuries(client: PublicClient, d: Deployment, agent: Address): Promise<Address[]> {
+  const known = new Set(d.vaults.map((v) => v.address.toLowerCase()));
+  const total = Number(await client.readContract({ address: d.factory, abi: factoryAbi, functionName: "count" }));
+  const found: Address[] = [];
+  for (let from = 0; from < total; from += 200) {
+    const page = await client.readContract({ address: d.factory, abi: factoryAbi, functionName: "list", args: [BigInt(from), 200n] });
+    const [agents, vaults] = await Promise.all([
+      client.multicall({ allowFailure: false, contracts: page.map((address) => ({ address, abi: treasuryAbi, functionName: "agent" }) as const) }),
+      client.multicall({ allowFailure: false, contracts: page.map((address) => ({ address, abi: treasuryAbi, functionName: "vaults" }) as const) }),
+    ]);
+    page.forEach((address, i) => {
+      if (agents[i] === agent && vaults[i].length > 0 && vaults[i].every((v) => known.has(v.toLowerCase()))) found.push(address);
+    });
+  }
+  return found;
+}
 
 export async function readTreasury(client: PublicClient, d: Deployment, address: Address): Promise<TreasuryState> {
   const t = { address, abi: treasuryAbi } as const;

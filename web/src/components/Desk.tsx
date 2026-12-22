@@ -12,12 +12,14 @@ import saved from "@/lib/deployment.json";
 import { percent, short, usdc } from "@/lib/format";
 import { plan, planWithdrawal } from "@/lib/planner";
 import {
-  MOVE_KINDS, nameOf, readMoves, readTreasury, readYields, toCall, withBuffer,
+  MOVE_KINDS, nameOf, openArgs, readMoves, readTreasury, readYields, toCall, withBuffer,
   type Deployment, type Move, type TreasuryState,
 } from "@/lib/treasury";
 import { Orb } from "./Orb";
 
 const deployment = "factory" in saved ? (saved as unknown as Deployment) : null;
+/** The agent we run. Owners turn it on with a click and never handle a key. */
+const hosted = deployment?.agent && deployment.agent !== zeroAddress ? deployment.agent : null;
 const METAMASK = "io.metamask";
 
 const errors: Record<string, string> = {
@@ -112,9 +114,9 @@ export function Desk() {
     }
   };
 
-  const open = () => run("Opening your treasury", "Treasury open. Approve the vaults next.", [{
+  const open = () => run("Opening your treasury", hosted ? "Your treasury is open and the agent is on. Add play money to see it work." : "Your treasury is open.", [{
     address: deployment!.factory, abi: factoryAbi, functionName: "create",
-    args: [zeroAddress, { minCashBps: 2_000, maxLossBps: 100, dailyCostBps: 10 }],
+    args: openArgs(deployment!, hosted ?? zeroAddress),
   }]).then(() => setChosen(null));
 
   const total = s ? plan(s).total : 0n;
@@ -283,15 +285,18 @@ function Board({ s, moves, yields, d, client, busy, canAct, run }: {
               </ul>
               {p.actions.length && canAct
                 ? <button className="btn go" disabled={off} onClick={() => run("Moving cash", "Done. The treasury matches the plan.", p.actions.map((a) => () => toCall(client, s.address, a)))}>Make {p.actions.length === 1 ? "this move" : `these ${p.actions.length} moves`}</button>
-                : <p className="soft">{p.actions.length ? "The agent makes these on its next check." : "Nothing to move right now."}</p>}
+                : <p className="soft">{!p.actions.length ? "Nothing to move right now." : hasAgent ? "The agent makes these on its next check." : "The owner has to make these."}</p>}
+              {p.actions.length > 0 && canAct && hasAgent && <p className="soft">Or leave it to the agent. It does this on its next check.</p>}
             </>
           )}
         </section>
 
         <section>
           <h2>Agent</h2>
-          <p>{hasAgent ? `${short(s.agent)} makes the moves above by itself. It cannot withdraw, and may lose at most ${usdc(s.costLeft)} more today to fees and rounding.` : "No agent. The owner makes each move."}</p>
-          {canAct && <AgentForm hasAgent={hasAgent} off={off} set={(a) => run(a === zeroAddress ? "Switching the agent off" : "Setting the agent", a === zeroAddress ? "The agent is off." : "The agent is on.", [{ ...t, functionName: "setAgent", args: [a] }])} />}
+          <p>{hasAgent
+            ? `${s.agent.toLowerCase() === hosted?.toLowerCase() ? "The Ballast agent" : short(s.agent)} makes the moves above by itself. It cannot withdraw, and may lose at most ${usdc(s.costLeft)} more today to fees and rounding.`
+            : "The agent is off. The owner makes each move."}</p>
+          {canAct && <AgentForm hasAgent={hasAgent} off={off} set={(a) => run(a === zeroAddress ? "Switching the agent off" : "Switching the agent on", a === zeroAddress ? "The agent is off." : "The agent is on.", [{ ...t, functionName: "setAgent", args: [a] }])} />}
         </section>
 
         {canAct ? <OwnerForms s={s} d={d} client={client} off={off} run={run} /> : (
@@ -312,11 +317,18 @@ function Board({ s, moves, yields, d, client, busy, canAct, run }: {
 function AgentForm({ hasAgent, off, set }: { hasAgent: boolean; off: boolean; set: (a: Address) => void }) {
   const [agent, setAgent] = useState("");
   if (hasAgent) return <div className="row"><button className="btn line" disabled={off} onClick={() => set(zeroAddress)}>Switch off</button></div>;
-  return (
+  const own = (
     <div className="row">
       <label className="field">Agent address<input placeholder="0x…" value={agent} onChange={(e) => setAgent(e.target.value.trim())} /></label>
-      <button className="btn line" disabled={off || !isAddress(agent)} onClick={() => set(agent as Address)}>Switch on</button>
+      <button className="btn line" disabled={off || !isAddress(agent)} onClick={() => set(agent as Address)}>Use it</button>
     </div>
+  );
+  if (!hosted) return own;
+  return (
+    <>
+      <div className="row"><button className="btn go" disabled={off} onClick={() => set(hosted)}>Switch on</button></div>
+      <details><summary>Run your own agent instead</summary>{own}</details>
+    </>
   );
 }
 

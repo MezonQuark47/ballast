@@ -58,7 +58,7 @@ export default async function Home() {
             <div><strong>{l.n}</strong><b>{l.what}</b><p>{l.why}</p></div>
           </li>
         ))}</ul>
-        <p className="note">These are the defaults, and you can change each one. The agent&apos;s key can only move cash between your treasury and vaults you approved.</p>
+        <p className="note">These are the defaults, and you can change each one. All you need is a wallet: one confirmation opens your treasury with the agent on. You never share a key, and you can switch the agent off at any time.</p>
       </section>
 
       <section id="drill" className="drill">

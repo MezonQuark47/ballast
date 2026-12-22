@@ -42,11 +42,15 @@ contract TreasuryTest is Test {
         b = new DemoVault(usdc, "B", "B", address(this), 0);
         factory = new TreasuryFactory(usdc);
         vm.startPrank(owner);
-        t = Treasury(factory.create(agent, Treasury.Limits(2_000, 100, 10)));
-        t.setVault(address(a), 5_000);
-        t.setVault(address(b), 3_000);
+        t = Treasury(factory.create(agent, Treasury.Limits(2_000, 100, 10), _caps(address(a), address(b))));
         vm.stopPrank();
         usdc.mint(address(t), 10_000e6);
+    }
+
+    function _caps(address x, address y) internal pure returns (Treasury.VaultCap[] memory caps) {
+        caps = new Treasury.VaultCap[](2);
+        caps[0] = Treasury.VaultCap(x, 5_000);
+        caps[1] = Treasury.VaultCap(y, 3_000);
     }
 
     function _deposit(DemoVault v, uint256 amount) internal {
@@ -58,6 +62,35 @@ contract TreasuryTest is Test {
         assertEq(factory.createdBy(owner)[0], address(t));
         assertEq(t.owner(), owner);
         assertEq(t.agent(), agent);
+    }
+
+    function test_opensReadyWithVaultsInOneCall() public view {
+        address[] memory v = t.vaults();
+        assertEq(v.length, 2);
+        assertEq(v[0], address(a));
+        (bool allowed, uint16 maxBps, uint232 peak,) = t.rules(address(b));
+        assertTrue(allowed);
+        assertEq(maxBps, 3_000);
+        assertGt(peak, 0);
+    }
+
+    function test_openingRefusesBadVaults() public {
+        DemoUSDC other = new DemoUSDC();
+        DemoVault wrong = new DemoVault(other, "W", "W", address(this), 0);
+        vm.expectRevert(Treasury.BadVault.selector);
+        factory.create(agent, Treasury.Limits(2_000, 100, 10), _caps(address(a), address(wrong)));
+        vm.expectRevert(Treasury.BadVault.selector);
+        factory.create(agent, Treasury.Limits(2_000, 100, 10), _caps(address(a), stranger));
+    }
+
+    function test_factoryListsEveryTreasuryInPages() public {
+        vm.prank(stranger);
+        address second = factory.create(address(0), Treasury.Limits(0, 0, 0), new Treasury.VaultCap[](0));
+        assertEq(factory.count(), 2);
+        assertEq(factory.list(0, 10).length, 2);
+        assertEq(factory.list(1, 1)[0], second);
+        assertEq(factory.list(2, 10).length, 0);
+        assertEq(factory.list(9, 10).length, 0);
     }
 
     function test_agentDepositsUpToCap() public {
@@ -287,7 +320,7 @@ contract TreasuryInvariantTest is Test {
         usdc = new DemoUSDC();
         DemoVault a = new DemoVault(usdc, "A", "A", address(this), 0);
         DemoVault b = new DemoVault(usdc, "B", "B", address(this), 0);
-        t = new Treasury(usdc, address(this), agent, Treasury.Limits(2_000, 100, 10));
+        t = new Treasury(usdc, address(this), agent, Treasury.Limits(2_000, 100, 10), new Treasury.VaultCap[](0));
         t.setVault(address(a), 5_000);
         t.setVault(address(b), 3_000);
         usdc.mint(address(t), START);
