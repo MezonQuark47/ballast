@@ -1,0 +1,31 @@
+# Runs the testnet agent once every half hour. Does nothing until the repository has
+# a variable AGENT_ON set to true and a secret AGENT_KEY holding the agent's testnet key.
+name: agent
+on:
+  schedule:
+    - cron: "11,41 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: agent
+
+jobs:
+  run:
+    if: vars.AGENT_ON == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --omit=dev --ignore-scripts
+      - run: node agent/run.ts --once
+        env:
+          AGENT_KEY: ${{ secrets.AGENT_KEY }}
+          TREASURY: ${{ vars.TREASURY }}

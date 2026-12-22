@@ -16,8 +16,8 @@ contract TreasuryFactory {
         asset = asset_;
     }
 
-    function create(address agent, uint16 minCashBps, uint16 maxLossBps) external returns (address treasury) {
-        treasury = address(new Treasury(asset, msg.sender, agent, minCashBps, maxLossBps));
+    function create(address agent, Treasury.Limits calldata limits) external returns (address treasury) {
+        treasury = address(new Treasury(asset, msg.sender, agent, limits));
         _created[msg.sender].push(treasury);
         emit TreasuryCreated(msg.sender, treasury, agent);
     }

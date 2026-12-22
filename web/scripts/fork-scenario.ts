@@ -49,7 +49,7 @@ const d: Deployment = {
 const file = join(mkdtempSync(join(tmpdir(), "ballast-")), "deployment.json");
 writeFileSync(file, JSON.stringify(d));
 
-await done(await wallet.writeContract({ account: owner, address: factory, abi: factoryAbi, functionName: "create", args: [agent, 2_000, 50] }));
+await done(await wallet.writeContract({ account: owner, address: factory, abi: factoryAbi, functionName: "create", args: [agent, { minCashBps: 2_000, maxLossBps: 50, dailyCostBps: 10 }] }));
 const [treasury] = await chain.readContract({ address: factory, abi: factoryAbi, functionName: "createdBy", args: [owner] });
 for (const v of d.vaults) {
   await done(await wallet.writeContract({ account: owner, address: treasury, abi: treasuryAbi, functionName: "setVault", args: [v.address, v.maxBps] }));
@@ -60,7 +60,7 @@ await done(await wallet.writeContract({ account: MORPHO, address: USDC, abi: erc
 async function show(label: string) {
   const s = await readTreasury(chain as unknown as PublicClient, d, treasury);
   console.log(`\n${label}: cash ${usd(s.cash)}`);
-  for (const v of s.vaults) console.log(`  ${v.name}: held ${usd(v.held)}, free ${usd(v.free)}`);
+  for (const v of s.vaults) console.log(`  ${v.name}: held ${usd(v.held)}, free ${usd(v.free)}, ${usd(v.reach)} with a forced exit`);
   return s;
 }
 function runAgent() {

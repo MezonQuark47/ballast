@@ -17,7 +17,7 @@ const done = async (hash: `0x${string}`) => {
 };
 
 if (process.argv[2] === "open") {
-  await done(await wallet.writeContract({ account: owner, address: d.factory, abi: factoryAbi, functionName: "create", args: [agent, 2000, 100] }));
+  await done(await wallet.writeContract({ account: owner, address: d.factory, abi: factoryAbi, functionName: "create", args: [agent, { minCashBps: 2_000, maxLossBps: 100, dailyCostBps: 10 }] }));
   const t = (await chain.readContract({ address: d.factory, abi: factoryAbi, functionName: "createdBy", args: [owner] })).at(-1) as Address;
   for (const v of d.vaults) {
     await done(await wallet.writeContract({ account: owner, address: t, abi: treasuryAbi, functionName: "setVault", args: [v.address, v.maxBps] }));

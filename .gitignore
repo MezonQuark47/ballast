@@ -9,3 +9,4 @@ keys/
 *.log
 AGENTS.md
 *.tsbuildinfo
+__pycache__/

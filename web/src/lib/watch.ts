@@ -1,7 +1,8 @@
 // Reads the live USDC vaults on Pharos mainnet. Read-only, no key needed.
 import { createPublicClient, erc20Abi, http, parseAbi, type Address, type PublicClient } from "viem";
 import { pharos } from "./chains.ts";
-import { readFree } from "./free.ts";
+import { readApy } from "./apy.ts";
+import { jointReach, readExits, type Exits } from "./free.ts";
 
 const vaultAbi = parseAbi([
   "function totalAssets() view returns (uint256)",
@@ -25,14 +26,20 @@ export type WatchedVault = {
   address: Address;
   name: string;
   curator: string;
+  /** What the vault's largest market lends against. */
   collateral: string;
+  markets: number;
+  apy: number | null;
   totalUsd: number;
+  /** What a normal withdrawal can take now. */
   freeUsd: number;
+  /** The same with a forced exit on top. */
+  reachUsd: number;
   /** Share of the vault held by one known large depositor, 0 to 1. */
   bigHolder: number | null;
 };
 
-export type Watch = { block: string; time: number; vaults: WatchedVault[] };
+export type Watch = { block: string; time: number; totalUsd: number; reachUsd: number; vaults: WatchedVault[] };
 
 const usd = (v: bigint) => Number(v) / 1e6;
 
@@ -41,24 +48,33 @@ export async function readWatch(rpc?: string): Promise<Watch> {
   const block = await client.getBlock();
   const at = { blockNumber: block.number } as const;
 
-  const vaults = await Promise.all(VAULTS.map(async (v) => {
+  const read = await Promise.all(VAULTS.map(async (v) => {
     const c = { address: v.address, abi: vaultAbi } as const;
-    const [total, supply, big, { free, collateral }] = await Promise.all([
+    const [total, supply, big, exits, apy] = await Promise.all([
       client.readContract({ ...c, functionName: "totalAssets", ...at }),
       client.readContract({ ...c, functionName: "totalSupply", ...at }),
       v.knownHolder ? client.readContract({ ...c, functionName: "balanceOf", args: [v.knownHolder], ...at }) : null,
-      readFree(client, USDC, v.address, block.number),
+      readExits(client, USDC, v.address, block.number),
+      readApy(client, v.address),
     ]);
-    const symbol = collateral
-      ? await client.readContract({ address: collateral, abi: erc20Abi, functionName: "symbol", ...at })
+    const main = [...exits.markets].sort((a, b) => (a.position < b.position ? 1 : -1))[0];
+    const symbol = main
+      ? await client.readContract({ address: main.collateral, abi: erc20Abi, functionName: "symbol", ...at })
       : "";
-    return {
-      address: v.address, name: v.name, curator: v.curator, collateral: symbol,
+    const watched: WatchedVault = {
+      address: v.address, name: v.name, curator: v.curator, collateral: symbol, markets: exits.markets.filter((m) => m.position > 0n).length, apy,
       totalUsd: usd(total),
-      freeUsd: Math.min(usd(free), usd(total)),
+      freeUsd: Math.min(usd(exits.free), usd(total)),
+      reachUsd: Math.min(usd(exits.reach), usd(total)),
       bigHolder: big === null || supply === 0n ? null : Number((big * 10_000n) / supply) / 10_000,
     };
+    return { watched, exits, total };
   }));
 
-  return { block: block.number.toString(), time: Number(block.timestamp), vaults };
+  return {
+    block: block.number.toString(), time: Number(block.timestamp),
+    totalUsd: usd(read.reduce((s, r) => s + r.total, 0n)),
+    reachUsd: usd(jointReach(read.map((r): Exits => r.exits))),
+    vaults: read.map((r) => r.watched),
+  };
 }

@@ -1,10 +1,12 @@
-// Deploys demo USDC, three demo vaults and the factory, then writes src/lib/deployment.json.
-// Usage: node scripts/deploy.ts [atlantic|local]. Asks for the key unless DEPLOYER_KEY is set.
+// Deploys demo USDC, three demo vaults, the factory and a demo treasury anyone can watch, then writes src/lib/deployment.json.
+// Usage: node scripts/deploy.ts [atlantic|local]. AGENT=0x... sets the demo treasury's agent.
+// Asks for the key unless DEPLOYER_KEY is set.
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
-import { createPublicClient, createWalletClient, formatEther, http, type Abi, type Address, type Hex } from "viem";
+import { createPublicClient, createWalletClient, formatEther, http, zeroAddress, type Abi, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
+import { factoryAbi, treasuryAbi } from "../src/lib/abi.ts";
 import { atlantic } from "../src/lib/chains.ts";
-import { withBuffer } from "../src/lib/treasury.ts";
+import { withBuffer, type Deployment } from "../src/lib/treasury.ts";
 import { readKey } from "./key.ts";
 
 const network = process.argv[2] ?? "atlantic";
@@ -29,9 +31,9 @@ const account = privateKeyToAccount(key);
 const wallet = createWalletClient({ account, chain: atlantic, transport });
 if ((await client.getChainId()) !== atlantic.id) throw new Error("Wrong chain");
 
-// The whole run costs about 7.4M gas. Stopping halfway would waste what was spent.
-const [balance, gasPrice] = await Promise.all([client.getBalance(account), client.getGasPrice()]);
-const needed = 8_500_000n * gasPrice;
+// The whole run costs about 12M gas. Stopping halfway would waste what was spent.
+const [balance, fees] = await Promise.all([client.getBalance(account), client.estimateFeesPerGas()]);
+const needed = 14_000_000n * fees.maxFeePerGas;
 log(`Deployer ${account.address} has ${formatEther(balance)} PHRS, about ${formatEther(needed)} needed`);
 if (balance < needed) stop("Not enough PHRS. Nothing was sent.");
 
@@ -49,8 +51,8 @@ async function deploy(name: string, args: unknown[] = []): Promise<Address> {
   return contractAddress;
 }
 
-async function send(address: Address, name: string, functionName: string, args: unknown[]) {
-  const call = { address, abi: artifact(name).abi, functionName, args, account } as const;
+async function send(address: Address, name: string | Abi, functionName: string, args: unknown[]) {
+  const call = { address, abi: typeof name === "string" ? artifact(name).abi : name, functionName, args, account } as const;
   const gas = withBuffer(await client.estimateContractGas(call));
   const hash = await wallet.writeContract({ ...call, chain: atlantic, gas });
   const { status } = await client.waitForTransactionReceipt({ hash });
@@ -60,15 +62,18 @@ async function send(address: Address, name: string, functionName: string, args: 
 const usdc = await deploy("DemoUSDC");
 const factory = await deploy("TreasuryFactory", [usdc]);
 
-// Size and lent share differ on purpose, so the planner treats each vault differently.
+const file = new URL("../src/lib/deployment.json", import.meta.url);
+const agent = (process.env.AGENT ?? (JSON.parse(readFileSync(file, "utf8")) as Partial<Deployment>).agent ?? zeroAddress) as Address;
+
+// Size, rate and lent share differ on purpose, so the planner treats each vault differently.
 const plan = [
-  { name: "Demo T-Bill Vault", symbol: "dTBILL", size: 100_000n, lent: 35n, maxBps: 4_000 },
-  { name: "Demo Trade Credit Vault", symbol: "dTRADE", size: 80_000n, lent: 72n, maxBps: 3_000 },
-  { name: "Demo Consumer Credit Vault", symbol: "dCONS", size: 60_000n, lent: 97n, maxBps: 2_000 },
+  { name: "Demo T-Bill Vault", symbol: "dTBILL", size: 100_000n, lent: 60n, rate: 700n, maxBps: 4_000 },
+  { name: "Demo Trade Credit Vault", symbol: "dTRADE", size: 80_000n, lent: 70n, rate: 950n, maxBps: 3_000 },
+  { name: "Demo Consumer Credit Vault", symbol: "dCONS", size: 60_000n, lent: 97n, rate: 1_400n, maxBps: 2_000 },
 ];
 const vaults = [];
 for (const v of plan) {
-  const address = await deploy("DemoVault", [usdc, v.name, v.symbol, account.address]);
+  const address = await deploy("DemoVault", [usdc, v.name, v.symbol, account.address, v.rate]);
   const amount = v.size * 1_000_000n;
   await send(usdc, "DemoUSDC", "mint", [account.address, amount]);
   await send(usdc, "DemoUSDC", "approve", [address, amount]);
@@ -77,8 +82,15 @@ for (const v of plan) {
   vaults.push({ address, name: v.name, maxBps: v.maxBps });
 }
 
+await send(factory, factoryAbi as unknown as Abi, "create", [agent, { minCashBps: 2_000, maxLossBps: 100, dailyCostBps: 10 }]);
+const demo = (await client.readContract({ address: factory, abi: factoryAbi, functionName: "createdBy", args: [account.address] }))[0];
+for (const v of vaults) await send(demo, treasuryAbi as unknown as Abi, "setVault", [v.address, v.maxBps]);
+await send(usdc, "DemoUSDC", "mint", [demo, 20_000_000_000n]);
+log(`${"Demo treasury".padEnd(16)} ${demo}`);
+if (agent === zeroAddress) log("The demo treasury has no agent. Set AGENT to give it one.");
+
 writeFileSync(
-  new URL("../src/lib/deployment.json", import.meta.url),
-  JSON.stringify({ chainId: atlantic.id, factory, usdc, vaults }, null, 2) + "\n",
+  file,
+  JSON.stringify({ chainId: atlantic.id, factory, usdc, vaults, demo, agent }, null, 2) + "\n",
 );
 log("Wrote src/lib/deployment.json");

@@ -1,9 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { plan, type VaultInput } from "./planner.ts";
+import { plan, planWithdrawal, type VaultInput } from "./planner.ts";
 
 const u = (n: number) => BigInt(n) * 1_000_000n;
 const vault = (id: number, over: Partial<VaultInput> = {}): VaultInput => ({
+  ok: true,
+  reach: over.free ?? u(1_000_000),
+  steps: [],
   address: `0x${String(id).padStart(40, "0")}`,
   name: `V${id}`,
   maxBps: 4_000,
@@ -30,7 +33,7 @@ test("pulls out when the share price breaks the loss limit", () => {
 
 test("shrinks a position that has become hard to exit", () => {
   const p = plan({ ...base, cash: u(6_000), vaults: [vault(1, { held: u(4_000), free: u(8_000) })] });
-  assert.deepEqual(p.actions.map((a) => [a.kind, a.amount]), [["pull", u(2_000)]]);
+  assert.deepEqual(p.actions.map((a) => [a.kind, a.amount]), [["pull", 2_666_666_667n]]);
 });
 
 test("pulls only what is free and says so", () => {
@@ -63,4 +66,38 @@ test("interest earned since the last move does not trigger a new one", () => {
 test("a balanced treasury stays put", () => {
   const p = plan({ ...base, cash: u(2_000), vaults: [vault(1, { held: u(4_000) }), vault(2, { held: u(4_000) })] });
   assert.equal(p.actions.length, 0);
+});
+
+test("one trip is enough: after the pull the position fits the cash that is left", () => {
+  const p = plan({ ...base, cash: u(6_000), vaults: [vault(1, { held: u(4_000), free: u(8_000) })] });
+  const [left, free] = [u(4_000) - p.actions[0].amount, u(8_000) - p.actions[0].amount];
+  assert.ok(left * 4n <= free + 4n);
+});
+
+test("forces cash out of other markets when a normal withdrawal is too small", () => {
+  const steps = [{ adapter: "0x01" as const, data: "0x" as const, assets: u(3_000) }, { adapter: "0x02" as const, data: "0x" as const, assets: u(500) }];
+  const p = plan({ ...base, cash: u(6_000), vaults: [vault(1, { held: u(4_000), price: 900_000n, free: u(800), reach: u(4_300), steps })] });
+  assert.equal(p.actions[0].amount, u(4_000));
+  assert.deepEqual(p.actions[0].steps.map((s) => s.assets), [u(3_000), u(200)]);
+});
+
+test("a vault without a price is left alone and does not stop the rest", () => {
+  const p = plan({ ...base, cash: u(10_000), vaults: [vault(1, { ok: false, held: 0n, price: 0n }), vault(2)] });
+  assert.deepEqual(p.actions.map((a) => [a.kind, a.name]), [["deposit", "V2"]]);
+  assert.match(p.notes[0].text, /price/);
+});
+
+test("asks for a checkpoint once a price has clearly risen", () => {
+  const at = (price: bigint) => plan({ ...base, cash: u(6_000), vaults: [vault(1, { held: u(4_000), price })] }).checkpoint;
+  assert.equal(at(1_002_000n), false);
+  assert.equal(at(1_003_000n), true);
+});
+
+test("a withdrawal pulls only what cash does not cover, and says no when it cannot be met", () => {
+  const t = { cash: u(1_000), vaults: [vault(1, { held: u(4_000), free: u(100) }), vault(2, { held: u(3_000) })] };
+  const amounts = (n: number) => planWithdrawal(t, u(n))?.map((a) => a.amount) ?? null;
+  assert.deepEqual(amounts(900), []);
+  assert.deepEqual(amounts(2_000), [u(1_000)]);
+  assert.deepEqual(amounts(4_100), [u(3_000), u(100)]);
+  assert.equal(amounts(4_101), null);
 });

@@ -1,8 +1,15 @@
 import { cacheLife } from "next/cache";
+import Image from "next/image";
 import Link from "next/link";
-import { Hull } from "@/components/Hull";
-import { money } from "@/lib/format";
+import { createPublicClient, http, type PublicClient } from "viem";
+import { Hero } from "@/components/Hero";
+import { atlantic } from "@/lib/chains";
+import saved from "@/lib/deployment.json";
+import { ago, money, percent, usdc } from "@/lib/format";
+import { MOVE_KINDS, nameOf, readMoves, type Deployment } from "@/lib/treasury";
 import { readWatch } from "@/lib/watch";
+
+const deployment = "factory" in saved ? (saved as unknown as Deployment) : null;
 
 /** Refreshes about once a minute. A failed read is cached for the same short time. */
 async function cachedWatch() {
@@ -11,50 +18,94 @@ async function cachedWatch() {
   return readWatch().catch(() => null);
 }
 
-const rules = [
-  ["Cap per vault", "Say how much of your cash one vault may hold. The contract refuses a deposit that goes over."],
-  ["Cash reserve", "A slice stays as plain USDC in your treasury, ready to send."],
-  ["Loss limit", "If a vault's share price falls past your limit, it takes no more deposits and the agent pulls out."],
-  ["Exit check", "The agent keeps your position under a quarter of what the vault can pay out right now."],
+async function cachedLog() {
+  "use cache";
+  cacheLife("minutes");
+  if (!deployment?.demo) return [];
+  const client = createPublicClient({ chain: atlantic, transport: http(undefined, { timeout: 12_000, retryCount: 1 }) }) as PublicClient;
+  const now = Math.floor(Date.now() / 1000);
+  const moves = await readMoves(client, deployment.demo, 5).catch(() => []);
+  return moves.map((m) => ({ ...m, amount: usdc(m.amount), when: ago(now - m.time), name: nameOf(deployment, m.target) }));
+}
+
+const limits = [
+  { still: "cash", n: "20%", what: "always stays in cash", why: "Ready to send, whatever the vaults are doing.", alt: "A steel piston in a glass cylinder, stopped above a layer of green liquid." },
+  { still: "cap", n: "40%", what: "is the most one vault can hold", why: "A deposit that goes over the cap is refused.", alt: "Steel columns under a sheet of green glass. None of them passes it." },
+  { still: "loss", n: "1%", what: "down, and deposits stop", why: "Counted from the vault's highest price. The agent then pulls you out.", alt: "A steel ball on a staircase, held on the first step by a green pin." },
+  { still: "cost", n: "0.1%", what: "a day is all the agent can cost you", why: "One dollar in a thousand, even if its key is stolen.", alt: "A thousand small steel balls in rows. One is green." },
+];
+
+// Results of web/scripts/fork-scenario.ts.
+const FULL = 2_881_819;
+const drill = [
+  { when: "Before", free: 2_881_819, ours: 199_960, text: "We hold $199,960. The vault can pay out $2.88M." },
+  { when: "The largest depositor leaves", free: 288_182, ours: 199_960, text: "$2.59M goes in one withdrawal. $288,000 is left for everybody." },
+  { when: "The agent's next check", free: 117_629, ours: 29_407, text: "It takes $170,553 back in one transaction. What stays is a quarter of what the vault can still pay." },
 ];
 
 export default async function Home() {
-  const watch = await cachedWatch();
-  const total = watch?.vaults.reduce((s, v) => s + v.totalUsd, 0) ?? 0;
-  const free = watch?.vaults.reduce((s, v) => s + v.freeUsd, 0) ?? 0;
-  const largest = Math.max(1, ...(watch?.vaults.map((v) => v.totalUsd) ?? []));
+  const [watch, log] = await Promise.all([cachedWatch(), cachedLog()]);
 
   return (
     <main>
-      <section className="hero">
-        <h1>{watch ? <>{money(total)} is in.<br />{money(free)} can come out now.</> : <>Know what can come out before you put money in.</>}</h1>
-        <div className="hero-side">
-          <p>Ballast puts idle USDC into yield vaults on Pharos and watches the exits. You set the limits. A contract you own enforces them.</p>
-          <Link href="/treasury" className="btn">Open a testnet treasury</Link>
+      <Hero total={watch?.totalUsd ?? null} reach={watch?.reachUsd ?? 0} />
+
+      <section id="limits" className="limits">
+        <h2>Four limits. The contract enforces them, not a promise.</h2>
+        <ul>{limits.map((l) => (
+          <li key={l.still}>
+            <Image src={`/orb/${l.still}.webp`} alt={l.alt} width={1400} height={1050} sizes="50vw" />
+            <div><strong>{l.n}</strong><b>{l.what}</b><p>{l.why}</p></div>
+          </li>
+        ))}</ul>
+        <p className="note">These are the defaults, and you can change each one. The agent&apos;s key can only move cash between your treasury and vaults you approved.</p>
+      </section>
+
+      <section id="drill" className="drill">
+        <div className="intro">
+          <h2>We let the biggest depositor walk out.</h2>
+          <p>One address owns nearly all of the Reservoir vault. On a private copy of Pharos mainnet, we put $400,000 in a treasury, let the agent invest it, and had that address leave.</p>
         </div>
+        <ol>{drill.map((s) => (
+          <li key={s.when}>
+            <h3>{s.when}</h3>
+            <div className="bar" role="img" aria-label={`The vault can pay ${money(s.free)}. We hold ${money(s.ours)}.`}>
+              <i style={{ width: `${(s.free / FULL) * 100}%` }}><i style={{ width: `${(s.ours / s.free) * 100}%` }} /></i>
+            </div>
+            <p>{s.text}</p>
+          </li>
+        ))}</ol>
+        <p className="key"><i /> Cash the vault can pay out <i /> Our position. Bars are to scale. Run on 22 December 2026 with the script in the repository.</p>
       </section>
 
-      <section id="vaults" className="dock">
-        {watch ? (
-          <>
-            <div className="hulls">{watch.vaults.map((v) => <Hull key={v.address} v={v} largest={largest} />)}</div>
-            <p className="source">
-              Two USDC vaults on Pharos mainnet, read from the chain at block {Number(watch.block).toLocaleString("en-US")}.
-              Width shows vault size. Free cash changes as borrowers repay or borrow more.
-            </p>
-          </>
-        ) : <p className="source">Pharos did not answer just now. Reload in a minute for live vault figures.</p>}
-      </section>
+      {watch && (
+        <section id="vaults" className="vaults">
+          <h2>The vaults, live</h2>
+          <table>
+            <thead><tr><th>Vault</th><th>Can leave now</th><th>Holds</th><th>Yield, last week</th><th>Normal withdrawal</th><th>With a forced exit</th><th>Largest known holder</th></tr></thead>
+            <tbody>{watch.vaults.map((v) => (
+              <tr key={v.address}>
+                <th scope="row"><a href={`https://www.pharosscan.xyz/address/${v.address}`}>{v.name}</a><small>Lends against {v.collateral}{v.markets > 1 ? ` and ${v.markets - 1} others` : ""}</small></th>
+                <td className="part"><span className="mini"><i style={{ width: `${(v.reachUsd / v.totalUsd) * 100}%` }} /></span>{percent(v.reachUsd / v.totalUsd)}</td>
+                <td>{money(v.totalUsd)}</td><td>{v.apy === null ? "Unknown" : percent(v.apy)}</td><td>{money(v.freeUsd)}</td><td>{money(v.reachUsd)}</td><td>{v.bigHolder === null ? "None known" : percent(v.bigHolder)}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+          <p className="note">Pharos mainnet, block {Number(watch.block).toLocaleString("en-US")}. The two share one market, so together they can pay out {money(watch.reachUsd)}. Yield is after vault fees and will change.</p>
+        </section>
+      )}
 
-      <section id="rules" className="rules">
-        <div className="rules-top"><h2>The agent moves money. It cannot take it.</h2>
-        <p className="lead">Your treasury is its own contract. The agent&apos;s key can shift USDC between that contract and vaults you approved, and nowhere else. You can switch it off, or take out your cash and vault shares, at any time.</p></div>
-        <dl>{rules.map(([t, d]) => <div key={t}><dt>{t}</dt><dd>{d}</dd></div>)}</dl>
-        <p className="fine">The first three limits are checked by the contract, on every deposit. Pulling out after a loss and the exit check are done by the agent.</p>
-      </section>
+      {log.length > 0 && (
+        <section className="recent">
+          <h2>What the agent did lately</h2>
+          <ul>{log.map((m, i) => <li key={i}><span>{m.when}</span><b>{m.byAgent ? "Agent" : "Owner"}</b><span>{MOVE_KINDS[m.kind]}{m.kind === 3 ? "" : `, ${m.name}`}</span><strong>{m.amount}</strong></li>)}</ul>
+        </section>
+      )}
 
       <footer>
-        <p>Testnet software, not audited. Vault figures are information, not advice.</p>
+        <h2>See one running.</h2>
+        <p className="buttons"><Link href="/treasury" className="btn light">Open the demo treasury</Link><a href="https://github.com/MezonQuark47/ballast" className="btn ghost">Read the source</a></p>
+        <p>Ballast runs on the Pharos Atlantic testnet with play money. It has not been audited. Vault figures are information, not advice.</p>
       </footer>
     </main>
   );

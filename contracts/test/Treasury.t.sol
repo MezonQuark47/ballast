@@ -13,7 +13,7 @@ import {DemoVault} from "../src/demo/DemoVault.sol";
 contract ReentrantVault is DemoVault {
     Treasury public target;
 
-    constructor(IERC20 a) DemoVault(a, "Bad", "BAD", msg.sender) {}
+    constructor(IERC20 a) DemoVault(a, "Bad", "BAD", msg.sender, 0) {}
 
     function aim(Treasury t) external {
         target = t;
@@ -38,11 +38,11 @@ contract TreasuryTest is Test {
 
     function setUp() public {
         usdc = new DemoUSDC();
-        a = new DemoVault(usdc, "A", "A", address(this));
-        b = new DemoVault(usdc, "B", "B", address(this));
+        a = new DemoVault(usdc, "A", "A", address(this), 0);
+        b = new DemoVault(usdc, "B", "B", address(this), 0);
         factory = new TreasuryFactory(usdc);
         vm.startPrank(owner);
-        t = Treasury(factory.create(agent, 2_000, 100));
+        t = Treasury(factory.create(agent, Treasury.Limits(2_000, 100, 10)));
         t.setVault(address(a), 5_000);
         t.setVault(address(b), 3_000);
         vm.stopPrank();
@@ -77,7 +77,7 @@ contract TreasuryTest is Test {
 
     function test_cashReserveBlocksDeposit() public {
         vm.prank(owner);
-        t.setLimits(4_000, 100);
+        t.setLimits(Treasury.Limits(4_000, 100, 10));
         _deposit(a, 5_000e6);
         vm.prank(agent);
         vm.expectPartialRevert(Treasury.CashTooLow.selector);
@@ -85,7 +85,7 @@ contract TreasuryTest is Test {
     }
 
     function test_unknownVaultRejected() public {
-        DemoVault c = new DemoVault(usdc, "C", "C", address(this));
+        DemoVault c = new DemoVault(usdc, "C", "C", address(this), 0);
         vm.startPrank(agent);
         vm.expectRevert(Treasury.VaultNotAllowed.selector);
         t.deposit(address(c), 1e6, 0);
@@ -104,7 +104,7 @@ contract TreasuryTest is Test {
         vm.expectRevert(Treasury.NotOwner.selector);
         t.setAgent(agent);
         vm.expectRevert(Treasury.NotOwner.selector);
-        t.setLimits(0, 10_000);
+        t.setLimits(Treasury.Limits(0, 10_000, 10_000));
         vm.expectRevert(Treasury.NotOwner.selector);
         t.setVault(address(a), 10_000);
         vm.expectRevert(Treasury.NotOwner.selector);
@@ -186,7 +186,7 @@ contract TreasuryTest is Test {
 
     function test_badVaultAndBpsRejected() public {
         DemoUSDC other = new DemoUSDC();
-        DemoVault wrong = new DemoVault(other, "W", "W", address(this));
+        DemoVault wrong = new DemoVault(other, "W", "W", address(this), 0);
         vm.startPrank(owner);
         vm.expectRevert(Treasury.BadVault.selector);
         t.setVault(address(wrong), 1);
@@ -195,7 +195,7 @@ contract TreasuryTest is Test {
         vm.expectRevert(Treasury.BadBps.selector);
         t.setVault(address(a), 10_001);
         vm.expectRevert(Treasury.BadBps.selector);
-        t.setLimits(10_001, 0);
+        t.setLimits(Treasury.Limits(10_001, 0, 0));
     }
 
     function test_reentrancyBlocked() public {
@@ -285,9 +285,9 @@ contract TreasuryInvariantTest is Test {
 
     function setUp() public {
         usdc = new DemoUSDC();
-        DemoVault a = new DemoVault(usdc, "A", "A", address(this));
-        DemoVault b = new DemoVault(usdc, "B", "B", address(this));
-        t = new Treasury(usdc, address(this), agent, 2_000, 100);
+        DemoVault a = new DemoVault(usdc, "A", "A", address(this), 0);
+        DemoVault b = new DemoVault(usdc, "B", "B", address(this), 0);
+        t = new Treasury(usdc, address(this), agent, Treasury.Limits(2_000, 100, 10));
         t.setVault(address(a), 5_000);
         t.setVault(address(b), 3_000);
         usdc.mint(address(t), START);
