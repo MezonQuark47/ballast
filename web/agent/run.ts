@@ -1,9 +1,10 @@
 // The agent: reads a treasury, plans, and sends the moves with its own key.
 // Usage: TREASURY=0x... AGENT_KEY=0x... node agent/run.ts [--dry] [--once]
+// DEPLOYMENT points at another deployment file, RPC_URL at another node.
 import { readFileSync } from "node:fs";
 import { createPublicClient, createWalletClient, formatUnits, http, type Address, type Hex, type PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { atlantic } from "../src/lib/chains.ts";
+import { chainById } from "../src/lib/chains.ts";
 import { plan } from "../src/lib/planner.ts";
 import { readTreasury, toCall, withBuffer, type Deployment } from "../src/lib/treasury.ts";
 
@@ -16,10 +17,12 @@ if (!treasury) throw new Error("Set TREASURY");
 if (!dry && !key) throw new Error("Set AGENT_KEY, or use --dry");
 
 const deployment = JSON.parse(
-  readFileSync(new URL("../src/lib/deployment.json", import.meta.url), "utf8"),
+  readFileSync(process.env.DEPLOYMENT ?? new URL("../src/lib/deployment.json", import.meta.url), "utf8"),
 ) as Deployment;
+if (!deployment.factory) throw new Error("No deployment found. Run npm run deploy first.");
+const chain = chainById(deployment.chainId);
 const transport = http(process.env.RPC_URL);
-const client = createPublicClient({ chain: atlantic, transport, pollingInterval: 1_000 }) as PublicClient;
+const client = createPublicClient({ chain, transport, pollingInterval: 1_000 }) as PublicClient;
 const usd = (v: bigint) => `$${Number(formatUnits(v, 6)).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 
 async function tick() {
@@ -32,7 +35,7 @@ async function tick() {
     console.log(`  ${a.kind.padEnd(8)} ${usd(a.amount)} ${a.name}: ${a.reason}`);
     if (dry) continue;
     const account = privateKeyToAccount(key!);
-    const wallet = createWalletClient({ account, chain: atlantic, transport });
+    const wallet = createWalletClient({ account, chain, transport });
     const call = await toCall(client, treasury!, a);
     const gas = withBuffer(await client.estimateContractGas({ ...call, account }));
     const hash = await wallet.writeContract({ ...call, gas });
@@ -41,6 +44,8 @@ async function tick() {
     if (status !== "success") return; // plan again from fresh state
   }
 }
+
+if ((await client.getChainId()) !== chain.id) throw new Error(`RPC is not ${chain.name}`);
 
 for (;;) {
   try {

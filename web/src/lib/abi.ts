@@ -37,7 +37,6 @@ export const factoryAbi = parseAbi([
 export const vaultAbi = parseAbi([
   "function balanceOf(address) view returns (uint256)",
   "function totalAssets() view returns (uint256)",
-  "function freeLiquidity() view returns (uint256)",
   "function previewDeposit(uint256) view returns (uint256)",
   "function previewWithdraw(uint256) view returns (uint256)",
 ]);

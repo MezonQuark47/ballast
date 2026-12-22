@@ -18,7 +18,7 @@ const base = { minCashBps: 2_000, maxLossBps: 100 };
 
 test("spreads spare cash inside caps and keeps the reserve", () => {
   const p = plan({ ...base, cash: u(10_000), vaults: [vault(1), vault(2)] });
-  assert.deepEqual(p.actions.map((a) => [a.kind, a.amount]), [["deposit", u(4_000) - 1n], ["deposit", u(4_000) - 1n]]);
+  assert.deepEqual(p.actions.map((a) => [a.kind, a.amount]), [["deposit", u(3_999) - 1n], ["deposit", u(3_999) - 1n]]);
   const out = p.actions.reduce((s, a) => s + a.amount, 0n);
   assert.ok(u(10_000) - out >= u(2_000));
 });
@@ -53,6 +53,11 @@ test("refills the reserve before depositing", () => {
 test("merges two reasons to pull into one move, within free cash", () => {
   const p = plan({ ...base, minCashBps: 9_000, cash: 0n, vaults: [vault(1, { held: u(5_000), free: u(4_500), maxBps: 5_000 })] });
   assert.deepEqual(p.actions.map((a) => [a.kind, a.amount]), [["pull", u(4_500)]]);
+});
+
+test("interest earned since the last move does not trigger a new one", () => {
+  const p = plan({ ...base, cash: u(80_000), vaults: [vault(1, { held: u(160_100) }), vault(2, { held: u(160_100) })] });
+  assert.equal(p.actions.length, 0);
 });
 
 test("a balanced treasury stays put", () => {

@@ -1,30 +1,13 @@
 // Reads the live USDC vaults on Pharos mainnet. Read-only, no key needed.
-import {
-  createPublicClient, decodeAbiParameters, erc20Abi, http, keccak256, parseAbi, type Address,
-} from "viem";
+import { createPublicClient, erc20Abi, http, parseAbi, type Address, type PublicClient } from "viem";
 import { pharos } from "./chains.ts";
+import { readFree } from "./free.ts";
 
 const vaultAbi = parseAbi([
   "function totalAssets() view returns (uint256)",
   "function totalSupply() view returns (uint256)",
   "function balanceOf(address) view returns (uint256)",
-  "function convertToAssets(uint256) view returns (uint256)",
-  "function liquidityData() view returns (bytes)",
-  "function liquidityAdapter() view returns (address)",
-  "function morpho() view returns (address)",
-  "function market(bytes32) view returns (uint128 supply, uint128 supplyShares, uint128 borrow, uint128 borrowShares, uint128 lastUpdate, uint128 fee)",
 ]);
-
-const marketParams = [{
-  type: "tuple",
-  components: [
-    { name: "loanToken", type: "address" },
-    { name: "collateralToken", type: "address" },
-    { name: "oracle", type: "address" },
-    { name: "irm", type: "address" },
-    { name: "lltv", type: "uint256" },
-  ],
-}] as const;
 
 const USDC: Address = "0xC879C018dB60520F4355C26eD1a6D572cdAC1815";
 
@@ -54,30 +37,23 @@ export type Watch = { block: string; time: number; vaults: WatchedVault[] };
 const usd = (v: bigint) => Number(v) / 1e6;
 
 export async function readWatch(rpc?: string): Promise<Watch> {
-  const client = createPublicClient({ chain: pharos, transport: http(rpc, { timeout: 12_000, retryCount: 1 }) });
+  const client = createPublicClient({ chain: pharos, transport: http(rpc, { timeout: 12_000, retryCount: 1 }) }) as PublicClient;
   const block = await client.getBlock();
   const at = { blockNumber: block.number } as const;
 
   const vaults = await Promise.all(VAULTS.map(async (v) => {
     const c = { address: v.address, abi: vaultAbi } as const;
-    const [total, supply, data, adapter, idle, big] = await Promise.all([
+    const [total, supply, big, { free, collateral }] = await Promise.all([
       client.readContract({ ...c, functionName: "totalAssets", ...at }),
       client.readContract({ ...c, functionName: "totalSupply", ...at }),
-      client.readContract({ ...c, functionName: "liquidityData", ...at }),
-      client.readContract({ ...c, functionName: "liquidityAdapter", ...at }),
-      client.readContract({ address: USDC, abi: erc20Abi, functionName: "balanceOf", args: [v.address], ...at }),
       v.knownHolder ? client.readContract({ ...c, functionName: "balanceOf", args: [v.knownHolder], ...at }) : null,
+      readFree(client, USDC, v.address, block.number),
     ]);
-    const [market] = decodeAbiParameters(marketParams, data);
-    const morpho = await client.readContract({ address: adapter, abi: vaultAbi, functionName: "morpho", ...at });
-    const [[supplied, , borrowed], collateral] = await Promise.all([
-      client.readContract({ address: morpho, abi: vaultAbi, functionName: "market", args: [keccak256(data)], ...at }),
-      client.readContract({ address: market.collateralToken, abi: erc20Abi, functionName: "symbol", ...at }),
-    ]);
-    // Withdrawals use idle cash, then this one market's unborrowed cash.
-    const free = idle + supplied - borrowed;
+    const symbol = collateral
+      ? await client.readContract({ address: collateral, abi: erc20Abi, functionName: "symbol", ...at })
+      : "";
     return {
-      address: v.address, name: v.name, curator: v.curator, collateral,
+      address: v.address, name: v.name, curator: v.curator, collateral: symbol,
       totalUsd: usd(total),
       freeUsd: Math.min(usd(free), usd(total)),
       bigHolder: big === null || supply === 0n ? null : Number((big * 10_000n) / supply) / 10_000,

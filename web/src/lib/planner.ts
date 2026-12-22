@@ -41,6 +41,11 @@ export const MIN_FREE_BPS = 500n;
 /** Ignore moves smaller than this, they cost more attention than they earn. */
 export const MIN_MOVE = 1_000_000n;
 
+/** Moves that only tidy up must also reach 0.1% of the treasury, or interest would trigger them all day. */
+export const MIN_TIDY_BPS = 10n;
+/** Room left under each limit (0.01% of the treasury) for interest earned before the move lands. */
+export const HEADROOM_BPS = 1n;
+
 const min = (a: bigint, b: bigint) => (a < b ? a : b);
 const pos = (a: bigint) => (a > 0n ? a : 0n);
 
@@ -52,6 +57,9 @@ export const lossBps = (v: Pick<VaultInput, "price" | "peakPrice">) =>
 
 export function plan(input: PlanInput): Plan {
   const total = input.vaults.reduce((sum, v) => sum + v.held, input.cash);
+  const share = (total * MIN_TIDY_BPS) / BPS;
+  const tidy = share > MIN_MOVE ? share : MIN_MOVE;
+  const headroom = (total * HEADROOM_BPS) / BPS + 1n;
   const actions: Action[] = [];
   const notes: Note[] = [];
   let cash = input.cash;
@@ -71,11 +79,12 @@ export function plan(input: PlanInput): Plan {
         : exitCap < cap
           ? "Too little cash left in the vault to exit quickly"
           : "Position is over your cap";
-      if (amount >= MIN_MOVE) {
+      const least = lost ? MIN_MOVE : tidy;
+      if (amount >= least) {
         actions.push({ kind: "pull", vault: v.address, name: v.name, amount, reason });
         cash += amount;
       }
-      if (amount < want && want >= MIN_MOVE) {
+      if (amount < want && want >= least) {
         notes.push({ vault: v.address, name: v.name, text: "Not enough free cash to pull everything. Will retry." });
       }
       continue;
@@ -95,7 +104,7 @@ export function plan(input: PlanInput): Plan {
   const reserve = (total * BigInt(input.minCashBps) + BPS - 1n) / BPS;
   for (const v of [...input.vaults].sort((a, b) => (a.free < b.free ? 1 : -1))) {
     const short = pos(reserve - cash);
-    if (short < MIN_MOVE) break;
+    if (short < tidy) break;
     const earlier = actions.find((a) => a.vault === v.address);
     const taken = earlier?.amount ?? 0n;
     const amount = min(short, min(v.held - taken, v.free - taken));
@@ -112,9 +121,8 @@ export function plan(input: PlanInput): Plan {
   let spare = pos(cash - reserve);
   open.sort((a, b) => (freeBps(a.v) < freeBps(b.v) ? 1 : -1));
   for (const { v, room } of open) {
-    // One unit less than the room, so vault rounding cannot trip the on-chain cap.
-    const amount = pos(min(room, spare) - 1n);
-    if (amount < MIN_MOVE) continue;
+    const amount = pos(min(room, spare) - headroom);
+    if (amount < tidy) continue;
     actions.push({ kind: "deposit", vault: v.address, name: v.name, amount, reason: "Spare cash, vault is healthy and under its cap" });
     spare -= amount;
   }

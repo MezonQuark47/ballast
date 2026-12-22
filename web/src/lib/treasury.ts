@@ -1,5 +1,6 @@
 import type { Address, PublicClient } from "viem";
 import { treasuryAbi, usdcAbi, vaultAbi } from "./abi.ts";
+import { readFree } from "./free.ts";
 import type { Action, PlanInput } from "./planner.ts";
 
 export type Deployment = {
@@ -24,19 +25,21 @@ export async function readTreasury(client: PublicClient, d: Deployment, address:
       { address: d.usdc, abi: usdcAbi, functionName: "balanceOf", args: [address] },
     ],
   });
-  const rows = await Promise.all(vaults.map((v) => client.multicall({
-    allowFailure: false,
-    contracts: [
-      { ...t, functionName: "rules", args: [v] },
-      { ...t, functionName: "valueIn", args: [v] },
-      { ...t, functionName: "sharePrice", args: [v] },
-      { address: v, abi: vaultAbi, functionName: "totalAssets" },
-      { address: v, abi: vaultAbi, functionName: "freeLiquidity" },
-    ],
-  })));
+  const rows = await Promise.all(vaults.map((v) => Promise.all([
+    client.multicall({
+      allowFailure: false,
+      contracts: [
+        { ...t, functionName: "rules", args: [v] },
+        { ...t, functionName: "valueIn", args: [v] },
+        { ...t, functionName: "sharePrice", args: [v] },
+        { address: v, abi: vaultAbi, functionName: "totalAssets" },
+      ],
+    }),
+    readFree(client, d.usdc, v),
+  ])));
   return {
     address, owner, agent, minCashBps, maxLossBps, cash,
-    vaults: rows.map(([rule, held, price, totalAssets, free], i) => ({
+    vaults: rows.map(([[rule, held, price, totalAssets], { free }], i) => ({
       address: vaults[i],
       name: d.vaults.find((x) => x.address.toLowerCase() === vaults[i].toLowerCase())?.name ?? vaults[i],
       maxBps: rule[1], peakPrice: rule[2], held, price, totalAssets, free,

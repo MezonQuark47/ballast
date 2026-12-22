@@ -26,7 +26,8 @@ The owner can withdraw cash or vault shares at any time. If a vault has no free 
 - Values come from each vault's own `convertToAssets`. A vault that misreports its price misleads the treasury, so approve vaults with care.
 - A stolen agent key cannot withdraw, but it can move cash between approved vaults within the limits, and it picks its own slippage bound.
 - Caps are checked when cash goes in. Yield or a loss elsewhere can push a position over its cap until the next move.
-- The agent supports the demo vaults. Reading free cash from live Morpho vaults is built for the front page, not yet wired into the agent.
+- Free cash is read exactly for Morpho Vault V2 and the demo vaults. For any other ERC-4626 vault only its idle cash counts, so the agent stays out of vaults that keep none.
+- The agent has run against the live mainnet vaults only on a local fork.
 
 ## Layout
 
@@ -54,5 +55,14 @@ Deploy to Pharos Atlantic with a funded testnet key:
 cd web && DEPLOYER_KEY=0x... npm run deploy
 TREASURY=0x... AGENT_KEY=0x... npm run agent -- --once
 ```
+
+To watch the agent work with the live Morpho vaults, start a fork and run the scenario:
+
+```bash
+anvil --fork-url https://rpc.pharos.xyz --chain-id 1672 --block-time 1
+cd web && node scripts/fork-scenario.ts
+```
+
+It spreads $400,000 of test cash, lets the largest depositor drain one vault, and checks that the agent pulls back.
 
 For a fully local run, start Anvil with `--chain-id 688689`, run `node scripts/local-setup.ts`, deploy with `node scripts/deploy.ts local`, and start the app with `NEXT_PUBLIC_LOCAL=1`.

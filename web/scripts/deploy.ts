@@ -1,7 +1,7 @@
 // Deploys demo USDC, three demo vaults and the factory, then writes src/lib/deployment.json.
 // Usage: DEPLOYER_KEY=0x... node scripts/deploy.ts [atlantic|local]
 import { readFileSync, writeFileSync } from "node:fs";
-import { createPublicClient, createWalletClient, http, type Abi, type Address, type Hex } from "viem";
+import { createPublicClient, createWalletClient, formatEther, http, type Abi, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { atlantic } from "../src/lib/chains.ts";
 import { withBuffer } from "../src/lib/treasury.ts";
@@ -16,6 +16,12 @@ const client = createPublicClient({ chain: atlantic, transport, pollingInterval:
 const account = privateKeyToAccount(key);
 const wallet = createWalletClient({ account, chain: atlantic, transport });
 if ((await client.getChainId()) !== atlantic.id) throw new Error("Wrong chain");
+
+// The whole run costs about 7.4M gas. Stopping halfway would waste what was spent.
+const [balance, gasPrice] = await Promise.all([client.getBalance(account), client.getGasPrice()]);
+const needed = 8_500_000n * gasPrice;
+console.log(`Deployer ${account.address} has ${formatEther(balance)} PHRS, about ${formatEther(needed)} needed`);
+if (balance < needed) throw new Error("Not enough PHRS. Nothing was sent.");
 
 const artifact = (file: string, name = file) => {
   const j = JSON.parse(readFileSync(new URL(`../../contracts/out/${file}.sol/${name}.json`, import.meta.url), "utf8"));

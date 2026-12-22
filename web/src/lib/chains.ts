@@ -18,3 +18,9 @@ export const atlantic = defineChain({
   contracts: { multicall3: { address: "0xcA11bde05977b3631167028862bE2a173976CA11" } },
   testnet: true,
 });
+
+export function chainById(id: number) {
+  const chain = [pharos, atlantic].find((c) => c.id === id);
+  if (!chain) throw new Error(`Unknown chain ${id}`);
+  return chain;
+}
