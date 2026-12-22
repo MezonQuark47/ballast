@@ -1,7 +1,7 @@
 "use client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
-import { createConfig, http, injected, mock, WagmiProvider } from "wagmi";
+import { createConfig, http, mock, WagmiProvider } from "wagmi";
 import { atlantic } from "@/lib/chains";
 
 // Local mode talks to Anvil and signs with its first unlocked account. Never set it in production.
@@ -11,7 +11,9 @@ const chain = local ? { ...atlantic, rpcUrls: { default: { http: [localRpc] } } 
 
 export const config = createConfig({
   chains: [chain],
-  connectors: [local ? mock({ accounts: ["0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"] }) : injected()],
+  // Browser wallets announce themselves (EIP-6963). A generic injected connector would pick whichever
+  // extension grabbed window.ethereum first.
+  connectors: local ? [ mock({ accounts: ["0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266"] })] : [],
   transports: { [atlantic.id]: http(local ? localRpc : undefined) },
   pollingInterval: 2_000,
   ssr: true,

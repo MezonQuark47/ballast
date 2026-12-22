@@ -35,6 +35,8 @@ function explain(e: unknown): string {
   return e instanceof Error ? e.message : "Something went wrong.";
 }
 
+const METAMASK = "io.metamask";
+
 const toBps = (s: string) => {
   const n = Number(s);
   return s.trim() !== "" && n >= 0 && n <= 100 ? Math.round(n * 100) : null;
@@ -47,7 +49,8 @@ type Step = Call | (() => Promise<Call>);
 export function Desk() {
   const account = useConnection();
   const connect = useConnect();
-  const [connector] = useConnectors();
+  const found = useConnectors();
+  const wallets = [...found].sort((a, b) => Number(b.id === METAMASK) - Number(a.id === METAMASK));
   const disconnect = useDisconnect();
   const switchChain = useSwitchChain();
   const client = usePublicClient({ chainId: atlantic.id }) as PublicClient | undefined;
@@ -96,15 +99,24 @@ export function Desk() {
   if (!account.address) {
     return (
       <Empty title="Your treasury" text="Connect a wallet to open a treasury on the Pharos Atlantic testnet. It uses play money, so there is nothing to lose.">
-        <button className="btn" onClick={() => connect.mutate({ connector })}>Connect wallet</button>
-        {connect.error && <p role="alert">{(connect.error.name as string) === "ProviderNotFoundError" ? "No browser wallet found. Install one, then reload." : explain(connect.error)}</p>}
+        <div className="choices">
+          {wallets.map((w, i) => (
+            <button key={w.uid} className={i ? "btn line" : "btn"} disabled={connect.isPending} onClick={() => connect.mutate({ connector: w, chainId: atlantic.id })}>{w.name}</button>
+          ))}
+        </div>
+        {!wallets.length && <p>No browser wallet found. Install MetaMask, then reload.</p>}
+        {connect.error && <p role="alert">{explain(connect.error)}</p>}
       </Empty>
     );
   }
   if (account.chainId !== atlantic.id) {
     return (
-      <Empty title="Wrong network" text="Your wallet is on another network. Ballast runs on Pharos Atlantic.">
-        <button className="btn" onClick={() => switchChain.mutate({ chainId: atlantic.id })}>Switch network</button>
+      <Empty title="Wrong network" text={`${account.connector?.name ?? "Your wallet"} is on another network. Ballast runs on Pharos Atlantic.`}>
+        <div className="choices">
+          <button className="btn" onClick={() => switchChain.mutate({ chainId: atlantic.id })}>Switch network</button>
+          <button className="btn line" onClick={() => disconnect.mutate({})}>Use another wallet</button>
+        </div>
+        {switchChain.error && <p role="alert">{explain(switchChain.error)}</p>}
       </Empty>
     );
   }
