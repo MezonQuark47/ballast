@@ -1,20 +1,19 @@
 // The agent: reads a treasury, plans, and sends the moves with its own key.
-// Usage: TREASURY=0x... AGENT_KEY=0x... node agent/run.ts [--dry] [--once]
+// Usage: TREASURY=0x... node agent/run.ts [--dry] [--once]. Asks for the key unless AGENT_KEY is set.
 // DEPLOYMENT points at another deployment file, RPC_URL at another node.
 import { readFileSync } from "node:fs";
-import { createPublicClient, createWalletClient, formatUnits, http, type Address, type Hex, type PublicClient } from "viem";
+import { createPublicClient, createWalletClient, formatUnits, http, type Address, type PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { chainById } from "../src/lib/chains.ts";
 import { plan } from "../src/lib/planner.ts";
+import { readKey } from "../scripts/key.ts";
 import { readTreasury, toCall, withBuffer, type Deployment } from "../src/lib/treasury.ts";
 
 const dry = process.argv.includes("--dry");
 const once = process.argv.includes("--once") || dry;
 const everyMs = Number(process.env.EVERY_SECONDS ?? 300) * 1000;
 const treasury = process.env.TREASURY as Address | undefined;
-const key = process.env.AGENT_KEY as Hex | undefined;
 if (!treasury) throw new Error("Set TREASURY");
-if (!dry && !key) throw new Error("Set AGENT_KEY, or use --dry");
 
 const deployment = JSON.parse(
   readFileSync(process.env.DEPLOYMENT ?? new URL("../src/lib/deployment.json", import.meta.url), "utf8"),
@@ -33,8 +32,7 @@ async function tick() {
   if (!p.actions.length) console.log("  nothing to do");
   for (const a of p.actions) {
     console.log(`  ${a.kind.padEnd(8)} ${usd(a.amount)} ${a.name}: ${a.reason}`);
-    if (dry) continue;
-    const account = privateKeyToAccount(key!);
+    if (!account) continue;
     const wallet = createWalletClient({ account, chain, transport });
     const call = await toCall(client, treasury!, a);
     const gas = withBuffer(await client.estimateContractGas({ ...call, account }));
@@ -46,6 +44,16 @@ async function tick() {
 }
 
 if ((await client.getChainId()) !== chain.id) throw new Error(`RPC is not ${chain.name}`);
+
+const account = dry ? null : privateKeyToAccount(await readKey("AGENT_KEY", console.log, "the agent's"));
+if (account) {
+  const { agent } = await readTreasury(client, deployment, treasury);
+  if (agent !== account.address) {
+    console.error(`This key belongs to ${account.address}, but the treasury's agent is ${agent}. Nothing was sent.`);
+    process.exit(1);
+  }
+  console.log(`Agent ${account.address} has ${formatUnits(await client.getBalance(account), 18)} ${chain.nativeCurrency.symbol} for gas`);
+}
 
 for (;;) {
   try {

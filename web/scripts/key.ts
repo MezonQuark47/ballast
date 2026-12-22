@@ -34,11 +34,11 @@ function askHidden(question: string): Promise<string> {
   });
 }
 
-export async function readKey(name: string, report: (text: string) => void): Promise<Hex> {
+export async function readKey(name: string, report: (text: string) => void = console.log, whose = "the test wallet's"): Promise<Hex> {
   const saved = process.env[name];
   if (saved) return parseKey(saved);
   if (!process.stdin.isTTY) throw new Error(`Set ${name}`);
-  console.log("Paste the test wallet's private key, then press Enter. Right-click pastes if Ctrl+V does not.");
+  console.log(`Paste ${whose} private key, then press Enter. Right-click pastes if Ctrl+V does not.`);
   for (let left = 4; ; left--) {
     const answer = await askHidden("Private key: ");
     try {
