@@ -63,7 +63,7 @@ function voice(...replies: { text?: string; calls?: [string, unknown][]; stop?: 
 const desk = (over: Partial<Desk> = {}): Desk => ({ facts: f, plan: plan(f), recent: [], look: async () => [], prepare: async (x) => ({ calls: x.owner }), ...over });
 const all = async (v: Voice, turns: Turn[], at = desk()) => {
   const events: ChatEvent[] = [];
-  for await (const e of talk(v, turns, at)) events.push(e);
+  await talk(v, turns, at, (e) => events.push(e));
   return events;
 };
 const ask = (text: string): Turn[] => [{ role: "user", text }];

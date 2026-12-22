@@ -45,30 +45,22 @@ export function allowed(request: Request, what: string, perVisitor: number, forA
   return take(`${what} ${visitor}`, perVisitor) && take(what, forAll);
 }
 
-/** Sends events to the browser as they happen, one JSON object per line. */
-export function lines(run: (send: (event: object) => void) => Promise<void>): Response {
-  const encoder = new TextEncoder();
-  const stream = new ReadableStream({
-    async start(controller) {
-      let open = true;
-      const send = (event: object) => {
-        if (!open) return;
-        try {
-          controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
-        } catch {
-          open = false; // the visitor left
-        }
-      };
-      try {
-        await run(send);
-      } catch (e) {
-        console.error(e);
-        send({ type: "error", text: e instanceof Anthropic.APIError ? "The model is not available right now. Try again in a minute." : "Something went wrong on our side. Try again in a minute." });
-      }
-      if (open) controller.close();
-    },
-  });
-  return new Response(stream, { headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store" } });
+const HERE = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
+/** True for a page of this site that is open on this very computer. Another site cannot fake it, and neither can a visitor behind a tunnel. */
+export const fromHere = (h: Headers) => HERE.test(h.get("host") ?? "") && h.get("sec-fetch-site") === "same-origin"
+  && (h.get("x-forwarded-for") ?? "").split(",").every((a) => /^(::1|(::ffff:)?127\.0\.0\.1)?$/.test(a.trim()));
+
+/**
+ * The owner's own agent, when it has opened this site on its computer (npm run treasurer). It looks after one treasury and
+ * answers only to that computer, because it may be thinking on its owner's Claude plan.
+ */
+export function ownAgent(request: Request, treasury: string): ((body: object) => Promise<Response>) | null {
+  const door = process.env.AGENT_DOOR;
+  if (!door || !fromHere(request.headers) || treasury.toLowerCase() !== process.env.TREASURY?.toLowerCase()) return null;
+  return async (body) => {
+    const reply = await fetch(door, { method: "POST", body: JSON.stringify(body), cache: "no-store" });
+    return new Response(reply.body, { status: reply.status, headers: { "content-type": reply.headers.get("content-type")!, "cache-control": "no-store" } });
+  };
 }
 
 export const refuse = (status: number, text: string) => Response.json({ error: text }, { status });

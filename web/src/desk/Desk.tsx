@@ -40,7 +40,7 @@ function Count({ value }: { value: bigint }) {
   return <>${Math.round(shown).toLocaleString("en-US")}</>;
 }
 
-export function Desk({ demo, agentIsHere }: { demo: { live: boolean; facts: TreasuryState | Facts; decisions: Decision[] }; agentIsHere: boolean }) {
+export function Desk({ demo }: { demo: { live: boolean; facts: TreasuryState | Facts; decisions: Decision[] } }) {
   const account = useConnection();
   const publicClient = usePublicClient({ chainId: atlantic.id }) as PublicClient | undefined;
   const queries = useQueryClient();
@@ -89,8 +89,12 @@ export function Desk({ demo, agentIsHere }: { demo: { live: boolean; facts: Trea
   const facts: TreasuryState = read?.facts ?? { earned: {}, ...demo.facts }, decisions = read?.decisions ?? [];
   const connected = Boolean(account.address && ready && account.chainId === atlantic.id);
   const owner = connected && Boolean(read) && account.address!.toLowerCase() === facts.owner.toLowerCase();
-  // Our agent works here and this site can send it over at once.
-  const wakes = agentIsHere && facts.agent.toLowerCase() === hostedAgent?.toLowerCase();
+  // Whether the treasurer can talk here, and come over at once, depends on what the site itself runs with.
+  const duty = useQuery({
+    queryKey: ["duty", facts.address], staleTime: Infinity,
+    queryFn: async () => await (await fetch(`/api/duty?treasury=${facts.address}`)).json() as { talks: boolean; comes: boolean },
+  }).data;
+  const wakes = Boolean(duty?.comes) && facts.agent.toLowerCase() === hostedAgent?.toLowerCase();
   // Rounding in the vaults can leave less than a cent behind.
   const total = totalOf(facts), empty = total < 10_000n, back = facts.vaults.reduce((s, v) => s + onDemand(v), facts.cash);
   const earned = Object.values(facts.earned).reduce<bigint>((s, e) => s + (e ?? 0n), 0n);
@@ -127,7 +131,7 @@ export function Desk({ demo, agentIsHere }: { demo: { live: boolean; facts: Trea
               <a href="#rules" className={`link ${css.down}`}>Bills, limits and the log</a>
             </div>
             <aside ref={aside} className={`sheet ${css.panel}`}>
-              <Talk key={facts.address} ref={treasurer} facts={facts} decisions={decisions} asleep={!read} owner={owner} wakes={wakes} sign={sign} busy={busy} refresh={settled}>
+              <Talk key={facts.address} ref={treasurer} facts={facts} decisions={decisions} asleep={!read} owner={owner} talks={Boolean(duty?.talks)} wakes={wakes} sign={sign} busy={busy} refresh={settled}>
                 {!read && treasury.isError && <p>These numbers are an example. The treasurer answers here as soon as the testnet does.</p>}
                 {read && empty && <p>Nothing to look after yet. {wakes ? "As soon as you put money in" : "Once there is money in here"}, it reads your instructions, decides what to do and writes down why.</p>}
               </Talk>

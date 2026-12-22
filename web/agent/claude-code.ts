@@ -1,16 +1,15 @@
-// Thinks with Claude Code instead of the API, on the plan of whoever is signed in on this computer.
+// Thinks and talks with Claude Code instead of the API, on the plan of whoever is signed in on this computer.
 // That is meant for a treasury of your own. An agent that works for other people needs an API key.
-// Claude Code gets the three tools of a visit and nothing else: no files, no commands, no keys, and none of its user's own instructions.
+// Claude Code gets the three tools of the job and nothing else: no files, no commands, no keys, and none of its user's own instructions.
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { createServer } from "node:http";
-import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { promisify } from "node:util";
 import { createMcpHandler, fromJsonSchema, McpServer, type JsonSchemaType } from "@modelcontextprotocol/server";
-import { AGENT_SYSTEM, AGENT_TOOLS, EFFORT, MODEL, task, toolbox, type Think } from "../src/lib/treasurer.ts";
+import { CHAT_EFFORT, CHAT_SYSTEM, CHAT_TOOLS, chatTools, conversation, type Desk, type Send, type Turn } from "../src/lib/chat.ts";
+import { AGENT_SYSTEM, AGENT_TOOLS, EFFORT, MODEL, task, toolbox, type Think, type Use } from "../src/lib/treasurer.ts";
+import { serveHere } from "./local.ts";
 
 const MINUTES = 5;
 
@@ -56,38 +55,7 @@ export async function plan(program = installed()): Promise<string> {
   return s.subscriptionType;
 }
 
-/** Opens the tools to this computer only, at an address nobody can guess, for as long as one visit lasts. */
-async function open(box: ReturnType<typeof toolbox>) {
-  const mcp = createMcpHandler(() => {
-    const server = new McpServer({ name: "treasury", version: "1.0.0" });
-    for (const t of AGENT_TOOLS) {
-      server.registerTool(t.name, { description: t.description, inputSchema: fromJsonSchema(t.input_schema as JsonSchemaType) }, async (input) => {
-        const { text, failed } = await box.use(t.name, input);
-        return { content: [{ type: "text", text }], isError: failed };
-      });
-    }
-    return server;
-  });
-  const path = `/${randomUUID()}`;
-  const http = createServer(async (req, res) => {
-    if (req.url !== path) {
-      res.writeHead(404).end();
-      return;
-    }
-    const parts: Buffer[] = [];
-    for await (const part of req) parts.push(part as Buffer);
-    const body = parts.length ? Buffer.concat(parts) : undefined;
-    const answer = await mcp.fetch(new Request(`http://127.0.0.1${path}`, { method: req.method, headers: req.headers as Record<string, string>, body }));
-    res.writeHead(answer.status, Object.fromEntries(answer.headers));
-    res.end(Buffer.from(await answer.arrayBuffer()));
-  });
-  await new Promise<void>((ready) => http.listen(0, "127.0.0.1", ready));
-  return {
-    url: `http://127.0.0.1:${(http.address() as AddressInfo).port}${path}`,
-    close: () => { http.close(); http.closeAllConnections(); },
-  };
-}
-
+type Job = { system: string; prompt: string; effort: string; tools: typeof AGENT_TOOLS; use: Use };
 type Said = {
   is_error: boolean;
   result?: string;
@@ -96,29 +64,53 @@ type Said = {
 };
 const NOTHING = { input_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0, output_tokens: 0 };
 
-export function withClaudeCode(program = installed()): Think {
-  return async (live, p, recent, senses) => {
-    await plan(program);
-    const box = toolbox(p.after, senses);
-    const { url, close } = await open(box);
-    const args = [
-      "-p", "--output-format", "json", "--model", MODEL, "--effort", EFFORT, "--system-prompt", AGENT_SYSTEM,
+/** Has Claude Code do one job with the given tools, and gives back what it says at the end. */
+async function work(job: Job, program: Program): Promise<Said> {
+  await plan(program);
+  const mcp = createMcpHandler(() => {
+    const server = new McpServer({ name: "treasury", version: "1.0.0" });
+    for (const t of job.tools) {
+      server.registerTool(t.name, { description: t.description, inputSchema: fromJsonSchema(t.input_schema as JsonSchemaType) }, async (input) => {
+        const { text, failed } = await job.use(t.name, input);
+        return { content: [{ type: "text", text }], isError: failed };
+      });
+    }
+    return server;
+  });
+  const { url, close } = await serveHere((request) => mcp.fetch(request));
+  try {
+    return await run<Said>(program, [
+      "-p", "--output-format", "json", "--model", MODEL, "--effort", job.effort, "--system-prompt", job.system,
       "--mcp-config", JSON.stringify({ mcpServers: { treasury: { type: "http", url } } }), "--strict-mcp-config",
       "--tools", "", "--allowedTools", "mcp__treasury__*", "--permission-prompts", "none",
       "--restricted", "--disable-slash-commands", "--no-session-persistence", "--max-turns", "20",
-    ];
-    try {
-      const said = await run<Said>(program, args, task(live, p, recent))
-        .catch((e: Error): Said => ({ is_error: true, result: e.message, num_turns: 0, usage: NOTHING }));
-      // A decision counts from the moment it was accepted, whatever happened to Claude Code afterwards.
-      if (!box.decided) throw new Error(said.is_error && said.result ? said.result : "The model did not reach a decision.");
-      const u = said.usage;
-      return {
-        ...box.decided, model: MODEL,
-        usage: { calls: said.num_turns, input: u.input_tokens + u.cache_creation_input_tokens, cached: u.cache_read_input_tokens, output: u.output_tokens },
-      };
-    } finally {
-      close();
-    }
+    ], job.prompt);
+  } finally {
+    close();
+  }
+}
+
+export function withClaudeCode(program = installed()): Think {
+  return async (live, p, recent, senses) => {
+    const box = toolbox(p.after, senses);
+    const said = await work({ system: AGENT_SYSTEM, prompt: task(live, p, recent), effort: EFFORT, tools: AGENT_TOOLS, use: box.use }, program)
+      .catch((e: Error): Said => ({ is_error: true, result: e.message, num_turns: 0, usage: NOTHING }));
+    // A decision counts from the moment it was accepted, whatever happened to Claude Code afterwards.
+    if (!box.decided) throw new Error(said.is_error && said.result ? said.result : "The model did not reach a decision.");
+    const u = said.usage;
+    return {
+      ...box.decided, model: MODEL,
+      usage: { calls: said.num_turns, input: u.input_tokens + u.cache_creation_input_tokens, cached: u.cache_read_input_tokens, output: u.output_tokens },
+    };
   };
+}
+
+/** Answers one question on the page. The steps show as they happen, the words come at the end. */
+export async function talkWithClaudeCode(turns: Turn[], desk: Desk, send: Send, program = installed()): Promise<void> {
+  const told = conversation(turns, desk), now = told.pop()!.text;
+  const before = told.map((t) => `${t.role === "user" ? "The person" : "You"}: ${t.text}`).join("\n\n");
+  const prompt = before ? `The conversation so far:\n<conversation>\n${before}\n</conversation>\n\n${now}` : now;
+  const said = await work({ system: CHAT_SYSTEM, prompt, effort: CHAT_EFFORT, tools: CHAT_TOOLS, use: chatTools(turns, desk, send) }, program)
+    .catch((e: Error) => ({ is_error: true, result: e.message }));
+  send({ type: said.is_error ? "error" : "text", text: said.result || "Claude Code gave no answer." });
 }

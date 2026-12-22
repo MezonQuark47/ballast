@@ -6,5 +6,5 @@ import { demoNow } from "@/lib/site";
 export const metadata: Metadata = { title: "Your treasury" };
 
 export default async function TreasuryPage() {
-  return <Providers><Desk demo={await demoNow()} agentIsHere={Boolean(process.env.AGENT_KEY)} /></Providers>;
+  return <Providers><Desk demo={await demoNow()} /></Providers>;
 }

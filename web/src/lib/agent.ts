@@ -102,7 +102,8 @@ export async function visit(agent: Agent, address: Address): Promise<Visit> {
 
   const record: Hex[] = p.checkpoint ? [encodeFunctionData({ abi: treasuryAbi, functionName: "checkpoint" })] : [];
   if (!chosen) {
-    report(!think && state.mandate && p.may.length ? "Nothing has to be done. The spare cash waits, because the owner's instructions need the model" : "Nothing to do");
+    report(!think && state.mandate && p.may.length ? "Nothing has to be done. The spare cash waits, because the owner's instructions need the model"
+      : think && isNew && !rested ? "Something is new, but the last decision is still fresh. It thinks about it later" : "Nothing to do");
     if (record.length && wallet) await send(agent, { address, abi: treasuryAbi, functionName: "checkpoint" } as const, 0n);
     return quiet;
   }
@@ -114,6 +115,17 @@ export async function visit(agent: Agent, address: Address): Promise<Visit> {
   if (!wallet) return { ...result, outcome: "planned" };
   const { call, gas } = await build(chosen.actions, chosen.reason, chosen.by === "model", record);
   return { ...result, outcome: "sent", hash: await send(agent, call, gas) };
+}
+
+/** A visit that somebody follows on the page. The reason and the hash come with the last event. */
+export async function visitAloud(agent: Agent, address: Address, send: (event: object) => void): Promise<Visit> {
+  const report: Report = (text) => {
+    agent.report(text);
+    if (!/^(Reason|Sent): /.test(text)) send({ type: "step", text });
+  };
+  const v = await visit({ ...agent, report }, address);
+  send({ type: "done", outcome: v.outcome, reason: v.reason, moves: v.moves, hash: v.hash ?? null });
+  return v;
 }
 
 /** Sends a call and waits until it is on chain. Without a known gas it is estimated here, which also tries the call once more. */

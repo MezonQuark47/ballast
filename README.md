@@ -48,6 +48,7 @@ Withdrawals work even when a vault is short: a Morpho vault pays from its idle c
 
 ## What has been tried
 
+- **On Atlantic, 22 December 2026**: the first decision of the real model on a live chain. Of the demo treasury's $70,000 it put $23,000 into the T-Bill vault and $12,000 into Private Credit, kept $35,000 in cash for payroll and rent, and wrote down why. [See the transaction](https://atlantic.pharosscan.xyz/tx/0xddcf132fb8122dee3ff66ef0e3b81fbd68726c54b446e4fa1a772c1dd4f2b0ea).
 - **On a copy of Pharos mainnet** (`web/scripts/fork-scenario.ts`, rules only): a treasury with $400,000 in cash and $105,332 in Axil Prime Credit asked Axil for $50,000 ahead of an invoice and spread the spare cash over the two live USDC vaults. Then the largest holder drained the bigger one. On its next visit the agent took $239,005 back in one transaction and left $13,611, a quarter of what the vault could still pay.
 - **A month on a private chain** (`npm run scenario`), with a scripted stand-in for the model: bills, a deadline and a payday, a loss, a vault running low on cash.
 - **Contract tests**: unit, fuzz and invariant tests, and three against the live mainnet vaults on a fork.
@@ -74,7 +75,7 @@ Withdrawals work even when a vault is short: a Morpho vault pays from its idle c
 
 - `contracts/`: `Treasury`, `TreasuryFactory`, `Calendar`, the demo money and vaults, Foundry tests
 - `web/src/lib/`: the agent. `planner.ts` holds the rules, `treasurer.ts` the model's part, `agent.ts` one visit, `chat.ts` and `draft.ts` the conversation and the opening form
-- `web/agent/run.ts`: visits every treasury that chose this agent. `claude-code.ts` lets Claude Code do its thinking, and `sign.ts` signs a decision made elsewhere
+- `web/agent/run.ts`: visits every treasury that chose this agent. `claude-code.ts` lets Claude Code do its thinking and talking, and `sign.ts` signs a decision made elsewhere
 - `web/src/sea/`, `web/src/site/`, `web/src/desk/`: the 3D water, the front page and the app
 - `skills/ballast/`: the skill for other agents
 
@@ -107,10 +108,11 @@ After a sign-in, start the site with `ANTHROPIC_PROFILE=default` so that it uses
 For a treasury of your own, Claude Code can do the thinking on your Claude plan, without an API key. An agent that works for other people needs one.
 
 ```bash
-npm run treasurer         # in web/: asks for the agent's key, then looks when you press Enter and every five minutes
+npm run build             # in web/, once
+npm run treasurer         # asks for the agent's key and opens the site on this computer
 ```
 
-It looks after the demo treasury unless `TREASURY` names another one, and thinks at most four times a day (`THINK_PER_DAY`). Claude Code gets three tools: try a plan, look back at a vault, and decide. It never sees the key, your files or your own instructions, and its decisions pass the same checks as any other.
+It looks after the demo treasury unless `TREASURY` names another one. On http://localhost:3000/treasury it answers questions, and it comes over when you press Look now, put in money or sign new rules. Between those it looks every five minutes and thinks at most four times a day by itself (`THINK_PER_DAY`). Only pages on this computer can reach it. Claude Code gets three tools for each job: try a plan, look back at a vault, and either decide or put up a card for the owner to sign. It never sees the key, your files or your own instructions, and its decisions pass the same checks as any other.
 
 You can also let it work through the site's MCP tools. Then it writes its decision to a file, and you sign that yourself:
 

@@ -186,6 +186,9 @@ export const opening = (f: Facts, report: string) =>
 
 export type Senses = { look: Look; rehearse: Rehearse; report?: Report };
 
+/** Runs one tool call of the model and answers it. */
+export type Use = (name: string, input: unknown) => Promise<{ text: string; failed?: boolean }>;
+
 /** Decides what the rules leave open. Throws when it cannot, so the caller can go by the rules alone. */
 export type Think = (live: Facts, p: Plan, recent: Past[], senses: Senses) => Promise<Outcome>;
 
@@ -195,9 +198,9 @@ export const task = (live: Facts, p: Plan, recent: Past[]) =>
 
 /** The tools of one visit and the checks behind them. They are the same whichever way the model is reached. */
 export function toolbox(f: Facts, { look, rehearse, report = () => {} }: Senses) {
-  const box = {
-    decided: null as Pick<Outcome, "actions" | "reason"> | null,
-    async use(name: string, raw: unknown): Promise<{ text: string; failed?: boolean }> {
+  const box: { decided: Pick<Outcome, "actions" | "reason"> | null; use: Use } = {
+    decided: null,
+    async use(name, raw) {
       const input = (raw ?? {}) as { moves?: unknown; vault?: string; reason?: unknown };
       if (box.decided) return { text: "The decision has been made already.", failed: true };
       if (name === "check_plan") {

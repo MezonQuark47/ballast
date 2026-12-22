@@ -16,7 +16,7 @@ import type { Sign } from "./useSign";
 type WakeEvent = { type: "step"; text: string } | { type: "done"; outcome: "quiet" | "sent" | "planned"; reason: string; moves: string[]; hash: string | null };
 type Item = {
   id: number; you: boolean; text: string; steps: string[]; moves?: string[];
-  proposal?: Proposal; signed?: boolean; hash?: string | null; error?: string; busy?: boolean;
+  proposal?: Proposal; signed?: boolean; hash?: string | null; rehearsal?: boolean; error?: string; busy?: boolean;
 };
 export type Treasurer = { look: () => void };
 
@@ -32,8 +32,8 @@ const Steps = ({ list, busy }: { list: string[]; busy?: boolean }) =>
   <ol className={css.steps}>{list.map((s, n) => <li key={n} data-now={(busy && n === list.length - 1) || undefined}>{s}</li>)}</ol>;
 
 /** The conversation with the treasurer. It starts with what the agent last wrote on chain. */
-export function Talk({ facts, decisions, asleep, owner, wakes, sign, busy, refresh, children, ref }: {
-  facts: Facts; decisions: Decision[]; asleep: boolean; owner: boolean; wakes: boolean; sign: Sign; busy: boolean; refresh: () => Promise<unknown>; children?: React.ReactNode; ref?: React.Ref<Treasurer>;
+export function Talk({ facts, decisions, asleep, owner, talks, wakes, sign, busy, refresh, children, ref }: {
+  facts: Facts; decisions: Decision[]; asleep: boolean; owner: boolean; talks: boolean; wakes: boolean; sign: Sign; busy: boolean; refresh: () => Promise<unknown>; children?: React.ReactNode; ref?: React.Ref<Treasurer>;
 }) {
   const [items, setItems] = useState<Item[]>([]);
   const [text, setText] = useState("");
@@ -53,9 +53,9 @@ export function Talk({ facts, decisions, asleep, owner, wakes, sign, busy, refre
   const change = (id: number, f: (i: Item) => Partial<Item>) => setItems((all) => all.map((i) => (i.id === id ? { ...i, ...f(i) } : i)));
 
   /** Opens an answer, feeds it events and closes it, whatever happens on the way. */
-  const answer = async <T extends { type: string }>(url: string, body: unknown, before: Item[], take: (id: number, e: T) => void) => {
+  const answer = async <T extends { type: string }>(url: string, body: unknown, asked: Item[], take: (id: number, e: T) => void) => {
     const id = ++ids.current;
-    setItems([...before, { id, you: false, text: "", steps: [], busy: true }]);
+    setItems((all) => [...all, ...asked, { id, you: false, text: "", steps: [], busy: true }]);
     stop.current = new AbortController();
     glow(true);
     try {
@@ -78,25 +78,28 @@ export function Talk({ facts, decisions, asleep, owner, wakes, sign, busy, refre
     const words = question.trim();
     if (!words || working || asleep) return;
     setText("");
-    const next = [...items, { id: ++ids.current, you: true, text: words, steps: [] }];
-    const turns: Turn[] = next.filter((i) => i.text).slice(-19).map((i) => ({ role: i.you ? "user" : "assistant", text: i.text.slice(0, 3_000) }));
+    const said: Item = { id: ++ids.current, you: true, text: words, steps: [] };
+    const turns: Turn[] = [...items, said].filter((i) => i.text).slice(-19).map((i) => ({ role: i.you ? "user" : "assistant", text: i.text.slice(0, 3_000) }));
     while (turns[0].role !== "user") turns.shift();
-    void answer<ChatEvent>("/api/ask", { treasury: facts.address, turns }, next, (id, e) => {
+    void answer<ChatEvent>("/api/ask", { treasury: facts.address, turns }, [said], (id, e) => {
       if (e.type === "text") change(id, (i) => ({ text: i.text + e.text }));
       if (e.type === "proposal") change(id, () => ({ proposal: e.proposal }));
     });
   };
 
-  const wake = () => answer<WakeEvent>("/api/wake", { treasury: facts.address }, items, (id, e) => {
+  const wake = () => answer<WakeEvent>("/api/wake", { treasury: facts.address }, [], (id, e) => {
     if (e.type !== "done") return;
-    change(id, (i) => ({ text: e.outcome === "quiet" ? "Nothing has to move right now." : e.reason, moves: e.moves, steps: i.steps.filter((s) => !e.moves.includes(s)), hash: e.hash }));
+    change(id, (i) => ({ text: e.outcome === "quiet" ? "Nothing has to move right now." : e.reason, moves: e.moves, steps: i.steps.filter((s) => !e.moves.includes(s)), hash: e.hash, rehearsal: e.outcome === "planned" }));
     if (e.outcome === "sent") void refresh();
   });
-  useImperativeHandle(ref, () => ({ look: () => { if (wakes && !working) void wake(); } }));
+  const look = () => { if (wakes && !working) void wake(); };
+  useImperativeHandle(ref, () => ({ look }));
 
   const approve = async (i: Item) => {
     const p = i.proposal!;
-    if (await sign("Signed. It is on chain now.", () => actCall({ address: facts.address, block: p.seenBlock }, p.situation, p.reason, p.calls))) change(i.id, () => ({ signed: true }));
+    if (!await sign("Signed. It is on chain now.", () => actCall({ address: facts.address, block: p.seenBlock }, p.situation, p.reason, p.calls))) return;
+    change(i.id, () => ({ signed: true }));
+    look();
   };
 
   return (
@@ -127,6 +130,7 @@ export function Talk({ facts, decisions, asleep, owner, wakes, sign, busy, refre
             {!i.busy && i.steps.length > 0 && <details className={css.trace}><summary>What it looked at</summary><Steps list={i.steps.map(plain)} /></details>}
             {i.busy && !i.text && !i.steps.length && <p className={css.reading}>Reading the treasury</p>}
             {i.hash && <small><a className="link" href={`${explorer}/tx/${i.hash}`}>See the transaction</a></small>}
+            {i.rehearsal && <small>A rehearsal. Nothing was sent.</small>}
             {i.error && <p className={css.error}>{i.error}</p>}
             {i.proposal && (
               <div className={css.card}>
@@ -139,12 +143,12 @@ export function Talk({ facts, decisions, asleep, owner, wakes, sign, busy, refre
         )))}
       </div>
 
-      {!asleep && !items.some((i) => i.you) && <ul className={css.ideas}>{IDEAS.map((q) => <li key={q}><button className="link" disabled={working} onClick={() => ask(q)}>{q}</button></li>)}</ul>}
-      <form className={css.ask} onSubmit={(e) => { e.preventDefault(); ask(text); }}>
+      {talks && !asleep && !items.some((i) => i.you) && <ul className={css.ideas}>{IDEAS.map((q) => <li key={q}><button className="link" disabled={working} onClick={() => ask(q)}>{q}</button></li>)}</ul>}
+      {talks && <form className={css.ask} onSubmit={(e) => { e.preventDefault(); ask(text); }}>
         <textarea rows={2} maxLength={3_000} value={text} placeholder="Ask, or say what has changed" aria-label="Write to the treasurer" onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); ask(text); } }} />
         <button className="btn small" disabled={asleep || working || !text.trim()}>Send</button>
-      </form>
+      </form>}
     </div>
   );
 }

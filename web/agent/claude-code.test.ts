@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import type { ChatEvent, Desk } from "../src/lib/chat.ts";
 import { plan as rules } from "../src/lib/planner.ts";
 import { bill, dollars as d, facts, vault } from "../src/lib/samples.ts";
-import { plan, withClaudeCode, type Program } from "./claude-code.ts";
+import { plan, talkWithClaudeCode, withClaudeCode, type Program } from "./claude-code.ts";
+import { serveHere } from "./local.ts";
 
 type Call = [name: string, input: unknown];
 const pro = { loggedIn: true, subscriptionType: "pro" };
@@ -72,6 +74,43 @@ test("a crash loses nothing that was decided, and decides nothing by itself", as
   assert.equal(o.reason, "Before the crash.");
   await assert.rejects(think(standIn([], "process.exit(1);")), /gave no answer/);
   await assert.rejects(think(standIn([])), /did not reach a decision/);
+});
+
+test("a question on the page gets steps, a card to sign and an answer", async () => {
+  const desk: Desk = { facts: f, plan: rules(f), recent: [], look: async () => [], prepare: async (x) => ({ calls: x.owner }) };
+  const change = { moves: [], mandate: "Payroll first. No private credit.", limits: null, new_bills: [], cancel_bills: [], reason: "You asked for it." };
+  const hear = async (program: Program) => {
+    const events: ChatEvent[] = [];
+    const turns = [{ role: "user" as const, text: "Hi" }, { role: "assistant" as const, text: "Hello." }, { role: "user" as const, text: "No private credit" }];
+    await talkWithClaudeCode(turns, desk, (e) => events.push(e), program);
+    return events;
+  };
+  const events = await hear(standIn([["propose", change]], `say({ is_error: false, result: prompt }); process.exit(0);`));
+  assert.deepEqual(events.map((e) => e.type), ["step", "proposal", "text"]);
+  const words = events[2].type === "text" ? events[2].text : "";
+  assert.match(words, /The person: Hi\n\nYou: Hello\.[\s\S]*<mandate>[\s\S]*The person says:\nNo private credit$/);
+  // The agent has not thought about rules that move nothing, so the card carries no fingerprint.
+  assert.match(events[1].type === "proposal" ? events[1].proposal.situation : "", /^0x0{64}$/);
+  assert.deepEqual(await hear(standIn([], `say({ is_error: true, result: "Your limit is used up." }); process.exit(1);`)), [{ type: "error", text: "Your limit is used up." }]);
+});
+
+test("the door opens only for those who know the address, and passes things on as they come", async () => {
+  const door = await serveHere(async (request) => new Response(new ReadableStream({
+    async start(c) {
+      c.enqueue(new TextEncoder().encode("one "));
+      await new Promise((r) => setTimeout(r, 50));
+      c.enqueue(new TextEncoder().encode(await request.text()));
+      c.close();
+    },
+  })));
+  try {
+    const reader = (await fetch(door.url, { method: "POST", body: "two" })).body!.pipeThrough(new TextDecoderStream()).getReader();
+    assert.equal((await reader.read()).value, "one ");
+    assert.equal((await reader.read()).value, "two");
+    assert.equal((await fetch(new URL("/guess", door.url))).status, 404);
+  } finally {
+    door.close();
+  }
 });
 
 test("only a plan may pay", async () => {

@@ -1,16 +1,18 @@
 // Talking with the treasurer. It answers from the chain and can put changes on the table, which only the owner can sign.
 import type Anthropic from "@anthropic-ai/sdk";
-import { encodeFunctionData, isAddress, type Hex } from "viem";
+import { encodeFunctionData, isAddress, zeroHash, type Address, type Hex, type PublicClient } from "viem";
 import { z } from "zod";
 import { treasuryAbi } from "./abi.ts";
 import { brief, day, describe, say, vaultById, type Past } from "./brief.ts";
 import { REPEATS, situation, type Action, type Facts, type Limits } from "./facts.ts";
-import type { Plan } from "./planner.ts";
+import { readHistory } from "./history.ts";
+import { plan, type Plan } from "./planner.ts";
+import { explain } from "./refusal.ts";
 import { dueDate } from "./rules.ts";
 import {
-  CHECK_PLAN, JOB, LOOK_BACK, MOVES, answerCheck, answerHistory, fit, object, opening, requestBase, tryMoves, type Look,
+  CHECK_PLAN, JOB, LOOK_BACK, MOVES, answerCheck, answerHistory, fit, object, opening, requestBase, tryMoves, type Look, type Use,
 } from "./treasurer.ts";
-import { toBill, type NewBill } from "./treasury.ts";
+import { actCall, readDecisions, readTreasury, toBill, toCalls, type Deployment, type NewBill } from "./treasury.ts";
 import { LIMIT_WORDS } from "./words.ts";
 
 type Beta = Anthropic.Beta.Messages.BetaMessageParam;
@@ -26,10 +28,12 @@ export type ChatEvent =
   | { type: "proposal"; proposal: Proposal }
   | { type: "error"; text: string };
 
-const EFFORT = (process.env.CHAT_EFFORT || "low") as "low" | "medium" | "high";
+export type Send = (event: ChatEvent) => void;
+
+export const CHAT_EFFORT = (process.env.CHAT_EFFORT || "low") as "low" | "medium" | "high";
 const MAX_ROUNDS = 8;
 
-const SYSTEM = `${JOB}
+export const CHAT_SYSTEM = `${JOB}
 
 # This conversation
 You are talking with somebody on the Ballast website who has this treasury open. It may be the owner or a curious visitor, and you cannot tell which.
@@ -85,6 +89,8 @@ const PROPOSE: Tool = {
     reason: { type: "string", description: "One or two sentences on what this changes and why. Public and permanent." },
   }),
 };
+
+export const CHAT_TOOLS = [CHECK_PLAN, LOOK_BACK, PROPOSE];
 
 const percentToBps = (n: number) => Math.round(n * 100);
 
@@ -144,6 +150,7 @@ export function toChange(f: Facts, c: Change, typed: string): Drafted {
       g = { ...g, bills: [...g.bills, { ...bill, id: -1 - g.bills.length, day: new Date(due * 1000).getUTCDate() }] };
     }
   }
+  if (/\S@\S/.test(`${c.mandate} ${c.reason}`)) problems.push("Both the mandate and the reason are public forever. Leave the e-mail address out.");
   const t = tryMoves(g, c.moves);
   problems.push(...t.problems);
   lines.push(...t.actions.map((a) => describe(f, a)));
@@ -160,68 +167,90 @@ export type Desk = {
   prepare: (d: Drafted, reason: string) => Promise<{ calls: Hex[] } | { problem: string }>;
 };
 
+/** Reads what one answer needs, and tries proposals against the live chain in the owner's name. */
+export async function openDesk(client: PublicClient, deployment: Deployment, address: Address): Promise<Desk> {
+  const [facts, recent] = await Promise.all([readTreasury(client, deployment, address), readDecisions(client, address, 4)]);
+  return {
+    facts, recent, plan: plan(facts),
+    look: (vault) => readHistory(client, deployment.usdc, facts.vaults.find((v) => v.address === vault)!),
+    prepare: async (d, reason) => {
+      try {
+        const calls = [...d.owner, ...await toCalls(client, facts, d.actions)];
+        await client.estimateContractGas({ ...actCall(facts, situation(d.after), reason, calls), account: facts.owner });
+        return { calls };
+      } catch (e) {
+        return { problem: explain(e) };
+      }
+    },
+  };
+}
+
+/** The conversation as the model gets it. The treasury is read anew for each answer and goes in front of the last question. */
+export function conversation(turns: Turn[], { facts: f, plan: p, recent }: Desk): Turn[] {
+  const report = brief(f, { notes: p.notes, recent, next: p.must });
+  return turns.map((t, i) => (i === turns.length - 1 ? { ...t, text: `${opening(f, report)}\n\nThe person says:\n${t.text}` } : t));
+}
+
+/** The tools of a conversation and the checks behind them. What belongs on the screen goes out through `send`. */
+export function chatTools(turns: Turn[], desk: Desk, send: Send): Use {
+  const f = desk.facts;
+  const typed = turns.filter((t) => t.role === "user").map((t) => t.text).join("\n");
+  return async (name, raw) => {
+    const input = (raw ?? {}) as Record<string, unknown>;
+    if (name === "check_plan") {
+      send({ type: "step", text: "Trying a plan" });
+      return { text: answerCheck(f, input.moves) };
+    }
+    if (name === "look_back") {
+      const v = vaultById(f, String(input.vault));
+      if (!v) return { text: "There is no such vault.", failed: true };
+      send({ type: "step", text: `Looking at the last two weeks of ${v.name}` });
+      return { text: await desk.look(v.address).then((x) => answerHistory(v.name, x), () => "The history cannot be read right now.") };
+    }
+    if (name !== "propose") return { text: "There is no such tool.", failed: true };
+
+    send({ type: "step", text: "Checking it against the contract" });
+    const read = Change.safeParse(input);
+    if (!read.success) return { text: "The input was not complete. Try again.", failed: true };
+    const reason = fit(read.data.reason);
+    const d = toChange(f, read.data, typed);
+    const ready = d.problems.length ? { problem: d.problems.join(" ") } : reason ? await desk.prepare(d, reason) : { problem: "It needs a reason." };
+    if ("problem" in ready) return { text: JSON.stringify({ shown: false, problem: ready.problem }), failed: true };
+    // New rules that move nothing go out without a fingerprint, so the agent still thinks about them itself.
+    const seen = d.actions.length ? situation(d.after) : zeroHash;
+    send({ type: "proposal", proposal: { reason, lines: d.lines, seenBlock: f.block, situation: seen, calls: ready.calls } });
+    return { text: "The card is on the screen. Only the owner can sign it, and nothing has changed yet. Say in one sentence what it does." };
+  };
+}
+
 type Stream = AsyncIterable<Anthropic.Beta.Messages.BetaRawMessageStreamEvent> & { finalMessage(): Promise<Anthropic.Beta.Messages.BetaMessage> };
 /** Only the part of the SDK this file uses, so tests can stand in for it. */
 export type Voice = { beta: { messages: { stream(params: ReturnType<typeof requestBase> & { messages: Beta[] }): Stream } } };
 
 /** One answer, piece by piece. The conversation so far comes from the browser, so nothing in it is trusted. */
-export async function* talk(voice: Voice, turns: Turn[], desk: Desk): AsyncGenerator<ChatEvent> {
-  const { facts: f, plan: p } = desk;
-  const typed = turns.filter((t) => t.role === "user").map((t) => t.text).join("\n");
-  const report = brief(f, { notes: p.notes, recent: desk.recent, next: p.must });
-  const messages: Beta[] = turns.map((t, i) => ({
-    role: t.role, content: i === turns.length - 1 ? `${opening(f, report)}\n\nThe person says:\n${t.text}` : t.text,
-  }));
-  const base = requestBase(SYSTEM, [{ ...CHECK_PLAN, eager_input_streaming: true }, { ...LOOK_BACK, eager_input_streaming: true }, PROPOSE]);
+export async function talk(voice: Voice, turns: Turn[], desk: Desk, send: Send): Promise<void> {
+  const messages: Beta[] = conversation(turns, desk).map((t) => ({ role: t.role, content: t.text }));
+  const tool = chatTools(turns, desk, send);
+  const base = requestBase(CHAT_SYSTEM, CHAT_TOOLS.map((t) => ({ ...t, eager_input_streaming: true })));
   let failures = 0;
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
-    const stream = voice.beta.messages.stream({ ...base, max_tokens: 6_000, output_config: { effort: EFFORT }, messages });
+    const stream = voice.beta.messages.stream({ ...base, max_tokens: 6_000, output_config: { effort: CHAT_EFFORT }, messages });
     for await (const e of stream) {
-      if (e.type === "content_block_delta" && e.delta.type === "text_delta") yield { type: "text", text: e.delta.text };
+      if (e.type === "content_block_delta" && e.delta.type === "text_delta") send({ type: "text", text: e.delta.text });
     }
     const reply = await stream.finalMessage();
     if (reply.stop_reason === "schema_enforcement_failed" && failures++ < 2) continue;
-    if (reply.stop_reason === "refusal") {
-      yield { type: "error", text: "The model did not want to answer that. Try to put it another way." };
-      return;
-    }
+    if (reply.stop_reason === "refusal") return send({ type: "error", text: "The model did not want to answer that. Try to put it another way." });
     if (reply.stop_reason !== "tool_use") return;
 
     messages.push({ role: "assistant", content: reply.content });
     const results: Anthropic.Beta.Messages.BetaToolResultBlockParam[] = [];
     for (const call of reply.content.filter((b): b is ToolUse => b.type === "tool_use")) {
-      const answer = (content: string, is_error = false) => results.push({ type: "tool_result", tool_use_id: call.id, content, is_error });
-      const input = (call.input ?? {}) as Record<string, unknown>;
-      if (call.name === "check_plan") {
-        yield { type: "step", text: "Trying a plan" };
-        answer(answerCheck(f, input.moves));
-      } else if (call.name === "look_back") {
-        const v = vaultById(f, String(input.vault));
-        if (!v) {
-          answer("There is no such vault.", true);
-          continue;
-        }
-        yield { type: "step", text: `Looking at the last two weeks of ${v.name}` };
-        answer(await desk.look(v.address).then((x) => answerHistory(v.name, x), () => "The history cannot be read right now."));
-      } else if (call.name === "propose") {
-        yield { type: "step", text: "Checking it against the contract" };
-        const read = Change.safeParse(input);
-        if (!read.success) {
-          answer("The input was not complete. Try again.", true);
-          continue;
-        }
-        const reason = fit(read.data.reason);
-        const d = toChange(f, read.data, typed);
-        const ready = d.problems.length ? { problem: d.problems.join(" ") } : reason ? await desk.prepare(d, reason) : { problem: "It needs a reason." };
-        if ("problem" in ready) answer(JSON.stringify({ shown: false, problem: ready.problem }), true);
-        else {
-          yield { type: "proposal", proposal: { reason, lines: d.lines, seenBlock: f.block, situation: situation(d.after), calls: ready.calls } };
-          answer("The card is on the screen. Only the owner can sign it, and nothing has changed yet. Say in one sentence what it does.");
-        }
-      } else answer("There is no such tool.", true);
+      const { text, failed = false } = await tool(call.name, call.input);
+      results.push({ type: "tool_result", tool_use_id: call.id, content: text, is_error: failed });
     }
     messages.push({ role: "user", content: results });
   }
-  yield { type: "error", text: "That took too many steps. Try a smaller question." };
+  send({ type: "error", text: "That took too many steps. Try a smaller question." });
 }
