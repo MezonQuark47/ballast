@@ -52,7 +52,7 @@ npm run dev
 Deploy to Pharos Atlantic with a funded testnet key:
 
 ```bash
-cd web && DEPLOYER_KEY=0x... npm run deploy
+cd web && npm run deploy   # asks for the key
 TREASURY=0x... AGENT_KEY=0x... npm run agent -- --once
 ```
 

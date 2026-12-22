@@ -1,1 +1,22 @@
-{}
+{
+  "chainId": 688689,
+  "factory": "0x8e8ffc3d7fcb8ca1117caa439735470c941e0578",
+  "usdc": "0x1f7ff83afb52686161a7ee560f665f54e103c1e5",
+  "vaults": [
+    {
+      "address": "0x041c344a9b4e1d5eb3d7a5279207606456d88bb0",
+      "name": "Demo T-Bill Vault",
+      "maxBps": 4000
+    },
+    {
+      "address": "0x77421e3a6b5c9f6de6c55a0ebcb31399d8b118ef",
+      "name": "Demo Trade Credit Vault",
+      "maxBps": 3000
+    },
+    {
+      "address": "0x8d803b57511f59f8ea51ecf6d2fcca64eed260de",
+      "name": "Demo Consumer Credit Vault",
+      "maxBps": 2000
+    }
+  ]
+}
