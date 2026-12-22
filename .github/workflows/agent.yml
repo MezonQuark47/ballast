@@ -1,5 +1,6 @@
 # Runs the testnet agent once every half hour. Does nothing until the repository has
 # a variable AGENT_ON set to true and a secret AGENT_KEY holding the agent's testnet key.
+# With a secret ANTHROPIC_API_KEY it thinks with Claude, without one it goes by the rules alone.
 name: agent
 on:
   schedule:
@@ -29,3 +30,5 @@ jobs:
         env:
           AGENT_KEY: ${{ secrets.AGENT_KEY }}
           TREASURY: ${{ vars.TREASURY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          TREASURER_MODEL: ${{ vars.TREASURER_MODEL }}

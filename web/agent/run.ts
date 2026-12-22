@@ -1,19 +1,24 @@
-// The agent: finds every treasury that chose it, plans, and sends the moves with its own key.
-// Usage: node agent/run.ts [--dry] [--once]. Asks for the key unless AGENT_KEY is set.
-// TREASURY limits it to one treasury.
+// The agent: finds every treasury that chose it and visits them one by one.
+// Usage: node agent/run.ts [--dry] [--once]. Asks for the agent's key unless AGENT_KEY is set.
+// It thinks with Claude when it finds Anthropic credentials (ANTHROPIC_API_KEY or a sign-in), and goes by the rules alone otherwise.
+// TREASURY limits it to one treasury, THINK_PER_ROUND caps how many it may think about each round.
 // DEPLOYMENT points at another deployment file, RPC_URL at another node.
 import { readFileSync } from "node:fs";
+import Anthropic from "@anthropic-ai/sdk";
 import { createPublicClient, createWalletClient, formatUnits, http, zeroAddress, type Address, type PublicClient } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
+import { readKey } from "../scripts/key.ts";
+import { visit, type Agent } from "../src/lib/agent.ts";
+import { explain } from "../src/lib/refusal.ts";
 import { treasuryAbi } from "../src/lib/abi.ts";
 import { chainById } from "../src/lib/chains.ts";
-import { plan } from "../src/lib/planner.ts";
-import { readKey } from "../scripts/key.ts";
-import { findTreasuries, readTreasury, toCall, withBuffer, type Deployment } from "../src/lib/treasury.ts";
+import { MODEL, type Brain } from "../src/lib/treasurer.ts";
+import { findTreasuries, type Deployment } from "../src/lib/treasury.ts";
 
 const dry = process.argv.includes("--dry");
 const once = process.argv.includes("--once") || dry;
-const everyMs = Number(process.env.EVERY_SECONDS ?? 300) * 1000;
+const number = (name: string, normal: number) => Number(process.env[name] || normal);
+const everyMs = number("EVERY_SECONDS", 300) * 1000;
 
 const deployment = JSON.parse(
   readFileSync(process.env.DEPLOYMENT ?? new URL("../src/lib/deployment.json", import.meta.url), "utf8"),
@@ -23,57 +28,11 @@ const chain = chainById(deployment.chainId);
 const only = process.env.TREASURY as Address | undefined;
 const transport = http(process.env.RPC_URL);
 const client = createPublicClient({ chain, transport, pollingInterval: 1_000 }) as PublicClient;
-const usd = (v: bigint) => `$${Number(formatUnits(v, 6)).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
-
-/** One round. A treasury that fails does not hold up the others. */
-async function round() {
-  const mine = only ? [only] : await findTreasuries(client, deployment, account?.address ?? deployment.agent ?? zeroAddress);
-  console.log(`${new Date().toISOString()} ${mine.length} ${mine.length === 1 ? "treasury" : "treasuries"}`);
-  // A different one goes first each round, so a long list cannot starve its end.
-  const first = mine.length ? Math.floor(Date.now() / 60_000) % mine.length : 0;
-  let failed = 0;
-  for (const t of [...mine.slice(first), ...mine.slice(0, first)]) {
-    try {
-      await tend(t);
-    } catch (e) {
-      failed++;
-      console.error("  failed:", e instanceof Error ? e.message.split("\n")[0] : e);
-    }
-  }
-  return failed;
-}
-
-async function tend(treasury: Address) {
-  const state = await readTreasury(client, deployment, treasury);
-  const p = plan(state);
-  console.log(`${treasury} total ${usd(p.total)}, cash ${usd(state.cash)}`);
-  for (const n of p.notes) console.log(`  note     ${n.name}: ${n.text}`);
-  if (!p.actions.length) console.log("  nothing to do");
-  if (p.checkpoint && account) {
-    console.log("  recording new share price highs");
-    if (!await send({ address: treasury, abi: treasuryAbi, functionName: "checkpoint" })) return;
-  }
-  for (const a of p.actions) {
-    console.log(`  ${a.kind.padEnd(8)} ${usd(a.amount)} ${a.name}: ${a.reason}${a.steps.length ? " (forced exit)" : ""}`);
-    if (!account) continue;
-    if (!await send(await toCall(client, treasury, a))) return; // plan again from fresh state
-  }
-}
-
-async function send(call: Parameters<typeof client.estimateContractGas>[0]) {
-  const wallet = createWalletClient({ account: account!, chain, transport });
-  const gas = withBuffer(await client.estimateContractGas({ ...call, account: account! }));
-  const hash = await wallet.writeContract({ ...call, gas } as Parameters<typeof wallet.writeContract>[0]);
-  const { status } = await client.waitForTransactionReceipt({ hash });
-  console.log(`  ${status}  ${hash}`);
-  return status === "success";
-}
-
 if ((await client.getChainId()) !== chain.id) throw new Error(`RPC is not ${chain.name}`);
 
 const account = dry ? null : privateKeyToAccount(await readKey("AGENT_KEY", console.log, "the agent's"));
 if (account) {
-  const agent = only ? (await readTreasury(client, deployment, only)).agent : deployment.agent;
+  const agent = only ? await client.readContract({ address: only, abi: treasuryAbi, functionName: "agent" }) : deployment.agent;
   if (agent?.toLowerCase() !== account.address.toLowerCase()) {
     console.error(`This key belongs to ${account.address}, but the agent here is ${agent}. Nothing was sent.`);
     process.exit(1);
@@ -81,11 +40,61 @@ if (account) {
   console.log(`Agent ${account.address} has ${formatUnits(await client.getBalance(account), 18)} ${chain.nativeCurrency.symbol} for gas`);
 }
 
+const agent: Agent = {
+  client, deployment,
+  wallet: account && createWalletClient({ account, chain, transport }),
+  brain: await connect(),
+  report: (text) => console.log(`  ${text}`),
+  reviewHours: number("REVIEW_HOURS", 24),
+  restHours: number("REST_HOURS", 2),
+  minThink: number("MIN_THINK", 100),
+};
+
+/** Looking the model up costs nothing and shows whether the credentials work. */
+async function connect(): Promise<Brain | null> {
+  const anthropic = new Anthropic({ maxRetries: 3, timeout: 180_000 });
+  try {
+    const model = await anthropic.models.retrieve(MODEL);
+    console.log(`Thinks with ${model.display_name}`);
+    return anthropic;
+  } catch (e) {
+    const why = e instanceof Anthropic.CredentialsError ? "no Anthropic credentials found"
+      : e instanceof Anthropic.AuthenticationError ? "the Anthropic key was not accepted"
+      : e instanceof Anthropic.NotFoundError ? `there is no model called ${MODEL}`
+      : e instanceof Error ? e.message.split("\n")[0] : "unknown error";
+    console.log(`Goes by the rules alone: ${why}`);
+    return null;
+  }
+}
+
+/** One round. A treasury that fails does not hold up the others. */
+async function round(): Promise<number> {
+  const mine = only ? [only] : await findTreasuries(client, deployment, account?.address ?? deployment.agent ?? zeroAddress);
+  console.log(`${new Date().toISOString()} ${mine.length} ${mine.length === 1 ? "treasury" : "treasuries"}`);
+  // The demo goes first. Among the others a different one starts each round, so a long list cannot starve its end.
+  const demo = mine.filter((t) => t === deployment.demo);
+  const rest = mine.filter((t) => t !== deployment.demo);
+  const first = rest.length ? Math.floor(Date.now() / 60_000) % rest.length : 0;
+  let thoughts = number("THINK_PER_ROUND", 4);
+  let failed = 0;
+  for (const t of [...demo, ...rest.slice(first), ...rest.slice(0, first)]) {
+    console.log(t);
+    try {
+      const v = await visit({ ...agent, brain: thoughts > 0 ? agent.brain : null, onThink: () => thoughts-- }, t);
+      if (v.usage) console.log(`  ${v.usage.calls} model calls, ${v.usage.input + v.usage.cached} tokens in (${v.usage.cached} from cache), ${v.usage.output} out`);
+    } catch (e) {
+      failed++;
+      console.error(`  failed: ${explain(e)}`);
+    }
+  }
+  return failed;
+}
+
 for (;;) {
   try {
     if (await round() && once) process.exitCode = 1;
   } catch (e) {
-    console.error("  failed:", e instanceof Error ? e.message.split("\n")[0] : e);
+    console.error(`  failed: ${explain(e)}`);
     if (once) process.exit(1);
   }
   if (once) break;

@@ -1,171 +1,151 @@
-// Decides what the agent should do. Pure functions only: same input, same plan.
-// The contract enforces the owner's limits again, so a bug here cannot break them.
-import { stepsFor, type ForceStep } from "./free.ts";
+// What has to happen whatever anyone thinks, and what plain rules would do with the rest. Pure code, no model.
+import {
+  EXIT_SHARE_BPS, MIN_MOVE, apply, cashFloor, firstGap, freeBps, isLost, ladder, min, max, onDemand, pos, room, totalOf,
+  type Action, type Facts, type Vault,
+} from "./facts.ts";
 
-export const BPS = 10_000n;
+const BPS = 10_000n;
+/** Moves smaller than this share of the treasury are not worth the gas. */
+const MIN_TIDY_BPS = 10n;
 
-export type VaultInput = {
-  address: `0x${string}`;
-  name: string;
-  maxBps: number;
-  /** False when the vault does not report a price. It then counts as zero. */
-  ok: boolean;
-  /** Treasury's position, in asset units. */
-  held: bigint;
-  /** Cash a normal withdrawal could take out of the vault right now. */
-  free: bigint;
-  /** The same with a forced exit on top. */
-  reach: bigint;
-  steps: ForceStep[];
-  totalAssets: bigint;
-  price: bigint;
-  peakPrice: bigint;
-};
-
-export type PlanInput = {
-  cash: bigint;
-  minCashBps: number;
-  maxLossBps: number;
-  vaults: VaultInput[];
-};
-
-export type Action = {
-  kind: "deposit" | "pull";
-  vault: `0x${string}`;
-  name: string;
-  amount: bigint;
-  reason: string;
-  /** Not empty when the cash has to be forced out of other markets. */
-  steps: ForceStep[];
-};
-
-export type Note = { vault: `0x${string}`; name: string; text: string };
+export type Step = Action & { why: string };
+export type Note = { name: string; text: string };
 export type Plan = {
-  actions: Action[];
+  /** Protective moves: collect, cut risk, refill cash, pay bills, ask for exits in time. */
+  must: Step[];
+  /** Where plain rules would put the spare cash. Used when no model is there to think. */
+  may: Step[];
   notes: Note[];
-  total: bigint;
-  /** A share price has risen enough that the contract should record the new high. */
+  /** The treasury after the protective moves. This is what the model gets to decide about. */
+  after: Facts;
+  /** True when a vault's price has risen enough to record a new high. */
   checkpoint: boolean;
 };
 
-/** Our position may use at most this share of a vault's free cash. */
-export const EXIT_SHARE_BPS = 2_500n;
-/** Below this share of free cash a vault takes no new money. */
-export const MIN_FREE_BPS = 500n;
-/** Ignore moves smaller than this, they cost more attention than they earn. */
-export const MIN_MOVE = 1_000_000n;
-/** Moves that only tidy up must also reach 0.1% of the treasury, or interest would trigger them all day. */
-export const MIN_TIDY_BPS = 10n;
-/** Room left under each limit (0.01% of the treasury) for interest earned before the move lands. */
-export const HEADROOM_BPS = 1n;
+export const tidyOf = (f: Facts) => max((totalOf(f) * MIN_TIDY_BPS) / BPS, MIN_MOVE);
 
-const min = (a: bigint, b: bigint) => (a < b ? a : b);
-const max = (a: bigint, b: bigint) => (a > b ? a : b);
-const pos = (a: bigint) => max(a, 0n);
-
-export const freeBps = (v: Pick<VaultInput, "free" | "totalAssets">) =>
-  v.totalAssets === 0n ? BPS : min((v.free * BPS) / v.totalAssets, BPS);
-
-export const lossBps = (v: Pick<VaultInput, "price" | "peakPrice">) =>
-  v.peakPrice === 0n || v.price >= v.peakPrice ? 0n : ((v.peakPrice - v.price) * BPS) / v.peakPrice;
-
-export function plan(input: PlanInput): Plan {
-  const total = input.vaults.reduce((sum, v) => sum + v.held, input.cash);
-  const share = (total * MIN_TIDY_BPS) / BPS;
-  const tidy = max(share, MIN_MOVE);
-  const headroom = (total * HEADROOM_BPS) / BPS + 1n;
-  const actions: Action[] = [];
+export function plan(f: Facts): Plan {
+  let g = f;
+  const must: Step[] = [];
   const notes: Note[] = [];
-  let cash = input.cash;
-  const open: { v: VaultInput; room: bigint }[] = [];
-  const healthy = input.vaults.filter((v) => v.ok);
+  const tidy = tidyOf(f);
+  const total = totalOf(f);
+  const take = (s: Step) => {
+    const r = apply(g, [s]);
+    if (r.problems.length) return false;
+    g = r.facts;
+    must.push(s);
+    return true;
+  };
 
-  for (const v of input.vaults) {
+  for (const e of f.exits) {
+    if (e.state !== "waiting") take({ kind: "collect", vault: e.vault, id: e.id, why: "Payday. The cash is ready to collect" });
+  }
+
+  for (const { address } of f.vaults) {
+    const v = g.vaults.find((x) => x.address === address)!;
     if (!v.ok) {
-      notes.push({ vault: v.address, name: v.name, text: "Not reporting a price. Counted as zero and left alone." });
+      notes.push({ name: v.name, text: "Not reporting a price. Counted as zero and left alone." });
       continue;
     }
-    const cap = (total * BigInt(v.maxBps)) / BPS;
-    const exitCap = (v.free * EXIT_SHARE_BPS) / BPS;
-    const lost = lossBps(v) > BigInt(input.maxLossBps);
-
+    const lost = isLost(f, v);
+    const overCap = pos(v.held - (total * BigInt(v.maxBps)) / BPS);
+    if (v.term) {
+      const want = lost ? v.held - v.queued : min(pos(overCap - v.queued), v.held - v.queued);
+      if (want >= (lost ? MIN_MOVE : tidy)) {
+        take({ kind: "ask", vault: v.address, amount: want, why: lost ? "Share price fell past your loss limit" : "Position is over your cap" });
+      }
+      continue;
+    }
     // Pulling also shrinks the free cash, so solve for the point where the position fits what is left.
+    const exitCap = (v.free * EXIT_SHARE_BPS) / BPS;
     const overExit = v.held > exitCap ? ((v.held - exitCap) * BPS + (BPS - EXIT_SHARE_BPS) - 1n) / (BPS - EXIT_SHARE_BPS) : 0n;
-    const overCap = pos(v.held - cap);
     const want = lost ? v.held : min(max(overExit, overCap), v.held);
-
-    if (want > 0n) {
-      const amount = min(want, v.reach);
-      const reason = lost
-        ? "Share price fell past your loss limit"
-        : overExit > overCap
-          ? "Too little cash left in the vault to exit quickly"
-          : "Position is over your cap";
-      const least = lost ? MIN_MOVE : tidy;
-      if (amount >= least) {
-        actions.push({ kind: "pull", vault: v.address, name: v.name, amount, reason, steps: [] });
-        cash += amount;
-      }
-      if (amount < want && want >= least) {
-        notes.push({ vault: v.address, name: v.name, text: "Not enough free cash to pull everything. Will retry." });
-      }
-      continue;
+    const least = lost ? MIN_MOVE : tidy;
+    if (want < least) continue;
+    const amount = min(want, onDemand(v));
+    if (amount >= least) {
+      take({
+        kind: "pull", vault: v.address, amount,
+        why: lost ? "Share price fell past your loss limit"
+          : overExit > overCap ? "Too little cash left in the vault to exit quickly" : "Position is over your cap",
+      });
     }
-    if (lost) {
-      notes.push({ vault: v.address, name: v.name, text: "Past your loss limit. No deposits." });
-      continue;
-    }
-    if (freeBps(v) < MIN_FREE_BPS) {
-      notes.push({ vault: v.address, name: v.name, text: "Under 5% of the vault is free. No new deposits." });
-      continue;
-    }
-    const target = min(cap, exitCap);
-    if (target > v.held) open.push({ v, room: target - v.held });
+    if (amount < want) notes.push({ name: v.name, text: "Not enough free cash to pull everything. Will retry." });
   }
 
-  // Refill the cash reserve before anything goes out.
-  const reserve = (total * BigInt(input.minCashBps) + BPS - 1n) / BPS;
-  for (const v of [...healthy].sort((a, b) => (a.reach < b.reach ? 1 : -1))) {
-    const short = pos(reserve - cash);
+  // Refill cash before anything goes out: the reserve, and the bills of the coming days.
+  const floor = cashFloor(g);
+  for (const v of byReach(g)) {
+    const short = pos(floor.total - g.cash);
     if (short < tidy) break;
-    const earlier = actions.find((a) => a.vault === v.address);
-    const taken = earlier?.amount ?? 0n;
-    const amount = min(short, min(v.held - taken, v.reach - taken));
+    const amount = min(short, onDemand(v));
     if (amount < MIN_MOVE) continue;
-    if (earlier) {
-      earlier.amount += amount;
-      earlier.reason += ", and cash is below your reserve";
+    take({ kind: "pull", vault: v.address, amount, why: floor.bills > 0n ? "Cash is needed for the reserve and coming bills" : "Cash is below your reserve" });
+  }
+
+  // Pay what is due, oldest first. A bill that has fallen behind is paid once for each period.
+  for (let guard = 0; guard < 24; guard++) {
+    const due = g.bills.filter((b) => b.due <= f.now).sort((a, b) => a.due - b.due)[0];
+    if (!due) break;
+    for (const v of byReach(g)) {
+      const lack = due.amount - g.cash;
+      if (lack <= 0n) break;
+      const amount = min(max(lack, MIN_MOVE), onDemand(v));
+      if (amount >= MIN_MOVE) take({ kind: "pull", vault: v.address, amount, why: `Needed for ${due.label}` });
     }
-    else actions.push({ kind: "pull", vault: v.address, name: v.name, amount, reason: "Cash is below your reserve", steps: [] });
-    cash += amount;
-  }
-  for (const a of actions) a.steps = stepsFor(input.vaults.find((v) => v.address === a.vault)!, a.amount);
-
-  // Spread spare cash, most liquid vault first.
-  let spare = pos(cash - reserve);
-  open.sort((a, b) => (freeBps(a.v) < freeBps(b.v) ? 1 : -1));
-  for (const { v, room } of open) {
-    const amount = pos(min(room, spare) - headroom);
-    if (amount < tidy) continue;
-    actions.push({ kind: "deposit", vault: v.address, name: v.name, amount, reason: "Spare cash, vault is healthy and under its cap", steps: [] });
-    spare -= amount;
+    if (!take({ kind: "pay", bill: due.id, why: `${due.label} is due` })) {
+      notes.push({ name: due.label, text: "Due, but there is not enough cash within reach." });
+      break;
+    }
   }
 
-  const step = max(BigInt(input.maxLossBps) / 4n, 1n);
-  const checkpoint = healthy.some((v) => v.held > 0n && v.price * BPS > v.peakPrice * (BPS + step));
-  return { actions, notes, total, checkpoint };
+  // A later bill that only term money can cover: ask now, because a missed deadline costs a whole period.
+  for (const v of g.vaults.filter((x) => x.term && x.ok && x.payout)) {
+    const gap = firstGap(g);
+    if (!gap || v.payout!.payday > gap.time) continue;
+    const short = ladder(g).rungs.reduce((low, r) => min(low, r.after), 0n) * -1n;
+    const live = g.vaults.find((x) => x.address === v.address)!;
+    const amount = min(max(short, MIN_MOVE), live.held - live.queued);
+    if (amount >= MIN_MOVE) take({ kind: "ask", vault: v.address, amount, why: `${gap.label} would come up short without it` });
+  }
+  const gap = firstGap(g);
+  if (gap) notes.push({ name: gap.label, text: "Will come up short on the current course." });
+
+  const may = spread(g, tidy, notes);
+  const raise = max(BigInt(f.limits.maxLossBps) / 4n, 1n);
+  const checkpoint = f.vaults.some((v) => v.ok && v.held > 0n && v.price * BPS > v.peakPrice * (BPS + raise));
+  return { must, may, notes, after: g, checkpoint };
 }
 
-/** Pulls needed before the owner can take this much out as cash, or null when it cannot all leave now. */
-export function planWithdrawal(input: Pick<PlanInput, "cash" | "vaults">, amount: bigint): Action[] | null {
-  let short = pos(amount - input.cash);
-  const actions: Action[] = [];
-  const can = (v: VaultInput) => (v.ok ? min(v.held, v.reach) : 0n);
-  for (const v of [...input.vaults].sort((a, b) => (can(a) < can(b) ? 1 : -1))) {
-    const take = min(short, can(v));
-    if (take === 0n) continue;
-    actions.push({ kind: "pull", vault: v.address, name: v.name, amount: take, reason: "Needed for your withdrawal", steps: stepsFor(v, take) });
-    short -= take;
+/** Spare cash goes to the vault that is easiest to leave first. Rules alone never lock money up in a term vault. */
+function spread(f: Facts, tidy: bigint, notes: Note[]): Step[] {
+  let g = f;
+  const steps: Step[] = [];
+  const open = f.vaults.filter((v) => !v.term && v.ok).sort((a, b) => (freeBps(a) < freeBps(b) ? 1 : -1));
+  for (const { address, name } of open) {
+    const v = g.vaults.find((x) => x.address === address)!;
+    const { most, because, shut } = room(g, v);
+    if (shut) notes.push({ name, text: `No new deposits: ${because}.` });
+    if (most < tidy) continue;
+    const s: Step = { kind: "deposit", vault: address, amount: most, why: "Spare cash, vault is healthy and under its cap" };
+    g = apply(g, [s]).facts;
+    steps.push(s);
   }
-  return short === 0n ? actions : null;
+  return steps;
+}
+
+const byReach = (f: Facts): Vault[] => [...f.vaults].sort((a, b) => (onDemand(a) < onDemand(b) ? 1 : -1));
+
+/** Pulls needed before the owner can take this much out as cash, or null when it cannot all leave now. */
+export function planWithdrawal(f: Facts, amount: bigint): Step[] | null {
+  let short = pos(amount - f.cash);
+  const steps: Step[] = [];
+  for (const v of byReach(f)) {
+    const part = min(short, onDemand(v));
+    if (part === 0n) continue;
+    steps.push({ kind: "pull", vault: v.address, amount: part, why: "Needed for your withdrawal" });
+    short -= part;
+  }
+  return short === 0n ? steps : null;
 }
