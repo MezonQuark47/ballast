@@ -2,12 +2,15 @@
 pragma solidity 0.8.28;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {Clones} from "@openzeppelin/contracts/proxy/Clones.sol";
 import {Treasury} from "./Treasury.sol";
 
 /// @title TreasuryFactory
-/// @notice Deploys treasuries and lists them by creator. It has no rights over them.
+/// @notice Opens treasuries and lists them by creator. It has no rights over them.
+/// Each treasury is a minimal copy of one implementation, which nobody can upgrade.
 contract TreasuryFactory {
     IERC20 public immutable asset;
+    address public immutable implementation;
     mapping(address creator => address[]) private _created;
     address[] private _all;
 
@@ -15,17 +18,16 @@ contract TreasuryFactory {
 
     constructor(IERC20 asset_) {
         asset = asset_;
+        implementation = address(new Treasury(asset_));
     }
 
-    /// @notice Opens a treasury that is ready to use: limits, vaults and agent are set in one transaction.
-    function create(address agent, Treasury.Limits calldata limits, Treasury.VaultCap[] calldata vaults)
-        external
-        returns (address treasury)
-    {
-        treasury = address(new Treasury(asset, msg.sender, agent, limits, vaults));
+    /// @notice Opens a treasury that is ready to use: mandate, limits, vaults, bills and agent in one transaction.
+    function create(Treasury.Setup calldata setup) external returns (address treasury) {
+        treasury = Clones.clone(implementation);
+        Treasury(treasury).open(msg.sender, setup);
         _all.push(treasury);
         _created[msg.sender].push(treasury);
-        emit TreasuryCreated(msg.sender, treasury, agent);
+        emit TreasuryCreated(msg.sender, treasury, setup.agent);
     }
 
     function createdBy(address creator) external view returns (address[] memory) {
