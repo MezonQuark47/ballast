@@ -1,0 +1,11 @@
+.nav { position: fixed; z-index: 20; inset: 0 0 auto; display: flex; align-items: center; justify-content: space-between; padding: 1.25rem var(--side); pointer-events: none; color: var(--cream); transition: color 0.35s, translate 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); }
+:root[data-nav="away"] .nav:not(:focus-within) { translate: 0 -110%; }
+:root[data-tone="paper"] .nav { color: var(--navy); }
+.nav > * { pointer-events: auto; }
+.nav nav { display: flex; align-items: center; gap: clamp(1.2rem, 2.4vw, 2.6rem); font-weight: 500; }
+.nav nav a:not([class]) { text-decoration: none; padding: 0.4em 0; background: linear-gradient(currentColor, currentColor) 0 100% / 0 2px no-repeat; transition: background-size 0.35s; }
+.nav nav a:not([class]):hover { background-size: 100% 2px; }
+.mark { display: flex; align-items: center; gap: 0.7rem; text-decoration: none; font: 400 1.3rem/1 var(--display); letter-spacing: -0.02em; }
+.mark svg { width: 2.6rem; height: 2.6rem; filter: drop-shadow(0 2px 8px rgb(4 40 63 / 0.35)); }
+.mark:hover svg { animation: rock 2.2s; }
+@keyframes rock { 0% { rotate: 0deg; animation-timing-function: ease-out; } 14% { rotate: -64deg; animation-timing-function: var(--float); } 100% { rotate: 0deg; } }

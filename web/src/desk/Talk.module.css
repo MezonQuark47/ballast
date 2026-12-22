@@ -1,0 +1,43 @@
+.talk { display: flex; flex-direction: column; min-height: 0; height: 100%; }
+.talk header { display: flex; align-items: center; gap: 1rem; padding: 1.5rem 1.8rem 1.2rem; border-bottom: 1.5px solid var(--navy); }
+.talk header > div { flex: 1; min-width: 0; }
+.talk h2 { font: 600 1.4em/1.1 var(--text); letter-spacing: -0.018em; font-variation-settings: "wdth" 106; }
+.talk header p { color: var(--navy-2); font-size: 0.93em; }
+.lamp { width: 1.05rem; height: 1.05rem; border-radius: 50%; border: 2px solid var(--navy); flex: none; }
+.lamp[data-on] { background: #ffcb6e; box-shadow: 0 0 0 0 rgb(255 170 60 / 0.75); animation: lamp 3.4s infinite; }
+@keyframes lamp { 0% { box-shadow: 0 0 0 0 rgb(255 160 40 / 0.8); } 55%, 100% { box-shadow: 0 0 0 0.95rem rgb(255 160 40 / 0); } }
+
+.list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 1.5rem; padding: 1.5rem 1.8rem; scrollbar-width: thin; scrollbar-color: rgb(28 35 80 / 0.35) transparent; }
+.list > * { animation: up 0.6s cubic-bezier(0.16, 1, 0.3, 1); }
+@keyframes up { from { opacity: 0; translate: 0 1rem; } }
+.it > p { font: 400 1.26em/1.34 var(--water); letter-spacing: -0.005em; white-space: pre-line; }
+.it small { display: block; margin-bottom: 0.3rem; color: var(--navy-2); font-size: 0.88em; }
+.it > p + small { margin: 0.4rem 0 0; }
+.you { align-self: flex-end; max-width: 86%; padding: 0.65rem 1.05rem 0.75rem; border-radius: 0.9rem 0.9rem 0.15rem 0.9rem; background: var(--navy); color: var(--cream); font-weight: 500; white-space: pre-line; }
+.moves, .steps { display: grid; gap: 0.2rem; font-weight: 500; }
+.moves { margin-top: 0.7rem; }
+.moves li::before { content: ""; display: inline-block; width: 0.62rem; height: 0.62rem; margin-right: 0.55rem; border-radius: 50%; background: linear-gradient(to top, var(--red) 45%, var(--navy) 0); }
+.steps { margin-bottom: 0.7rem; padding-left: 0.9rem; border-left: 2px solid rgb(28 35 80 / 0.25); color: var(--navy-2); font-size: 0.93em; font-weight: 400; overflow-wrap: anywhere; }
+.steps:empty { display: none; }
+.steps li[data-now], .reading { color: var(--navy); }
+.trace { margin-top: 0.7rem; }
+.trace summary { width: fit-content; cursor: pointer; color: var(--navy-2); font-size: 0.93em; text-decoration: underline; text-underline-offset: 0.24em; text-decoration-color: rgb(28 35 80 / 0.35); }
+.trace .steps { margin: 0.6rem 0 0; }
+.steps li[data-now]::after, .reading::after { content: ""; display: inline-block; width: 1.4em; text-align: left; animation: dots 1.4s steps(1) infinite; }
+@keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75% { content: "..."; } }
+.error { font: 500 1em/1.4 var(--text) !important; color: #a5270f; }
+
+/* What the owner signs looks like a slip torn from the sheet. */
+.card { margin-top: 1rem; padding: 1.5rem 1.2rem 1.2rem; background: linear-gradient(90deg, var(--navy) 50%, transparent 0) 0 0 / 1.6rem 0.5rem repeat-x, #fff6e6; border: 1.5px solid var(--navy); }
+.card > p { font: italic 400 1.14em/1.32 var(--water); }
+.card ul { margin: 0.8rem 0 1.1rem; display: grid; gap: 0.45rem; }
+.card li { padding-top: 0.45rem; border-top: 1px solid rgb(28 35 80 / 0.22); font-weight: 500; overflow-wrap: anywhere; }
+
+.ideas { display: grid; justify-items: start; gap: 0.25rem; padding: 0 1.8rem 1.2rem; }
+.ask { display: flex; align-items: flex-end; gap: 1rem; padding: 1rem 1.8rem 1.5rem; border-top: 1.5px solid var(--navy); }
+.ask textarea { flex: 1; min-width: 0; resize: none; background: none; border: 0; font: 400 1.18em/1.35 var(--water); field-sizing: content; max-height: 9rem; }
+.ask textarea::placeholder { font-style: italic; color: var(--navy-2); }
+.ask textarea:focus { outline: 0; }
+.ask:focus-within { box-shadow: inset 0 3px 0 -1px var(--red); }
+.card > b { display: inline-block; margin: 0.1rem 0 0.2rem 0.2rem; padding: 0.16em 0.6em 0.2em; border: 3px double var(--red); border-radius: 0.3em; color: var(--red); font: 400 1.25em/1 var(--display); letter-spacing: 0.01em; rotate: -5deg; animation: stamp 0.45s cubic-bezier(0.3, 0, 0.2, 1.4); }
+@keyframes stamp { from { scale: 2.4; opacity: 0; } }

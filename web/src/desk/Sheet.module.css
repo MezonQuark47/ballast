@@ -1,0 +1,21 @@
+.two { display: grid; grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr); gap: clamp(2.5rem, 6vw, 7rem); margin-top: clamp(4rem, 9vh, 7rem); }
+.bills, .vaults { margin-top: clamp(3.5rem, 8vh, 6rem); }
+.bills h2, .vaults h2, .two h2 { margin-bottom: 1.2rem; font: 400 clamp(1.5rem, 2vw, 2.3rem)/1 var(--display); letter-spacing: -0.02em; }
+.vaults > ul { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2.6rem clamp(2.5rem, 6vw, 7rem); }
+.crew { display: grid; align-content: start; justify-items: start; gap: 1rem; }
+.crew h2 { margin-bottom: 0.2rem !important; }
+.crew p { max-width: 38em; }
+.crew details { width: 100%; }
+.crew summary { width: fit-content; cursor: pointer; text-decoration: underline; text-underline-offset: 0.24em; text-decoration-color: rgb(28 35 80 / 0.45); }
+.own { display: flex; align-items: center; gap: 1rem; margin-top: 0.9rem; }
+.own input { flex: 1; min-width: 0; padding: 0.45rem 0.5rem; background: rgb(255 246 230 / 0.9); border: 0; border-bottom: 2.5px solid var(--navy); font: 500 1rem/1.3 var(--text); }
+.own input:focus { outline: 0; border-bottom-color: var(--red); }
+.shares { margin-top: 0.8rem; max-width: 30rem; }
+.shares li { display: flex; justify-content: space-between; gap: 1rem; padding: 0.45rem 0; border-top: 1px solid rgb(28 35 80 / 0.24); }
+
+.pending { position: sticky; z-index: 5; bottom: 1.6rem; display: flex; align-items: center; gap: 1.6rem; margin-top: 3rem; padding: 1.1rem 1.4rem 1.2rem 1.7rem; border-radius: 0.7rem; background: var(--navy); color: var(--cream); box-shadow: 0 1.2rem 3rem rgb(28 35 80 / 0.35); animation: up 0.7s var(--settle); }
+@keyframes up { from { translate: 0 7rem; opacity: 0; } }
+.pending > div { flex: 1; min-width: 0; }
+.pending ul { display: flex; flex-wrap: wrap; gap: 0.1rem 1.6rem; font-weight: 600; }
+.pending p { margin-top: 0.35rem; font: italic 400 1.1em/1.32 var(--water); }
+.pending :global(.btn):not(:hover) { background: linear-gradient(to top, var(--red) 0 var(--line), var(--navy) var(--line) calc(var(--line) + 0.14em), var(--cream) calc(var(--line) + 0.14em)); color: var(--navy); }

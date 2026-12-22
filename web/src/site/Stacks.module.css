@@ -1,0 +1,16 @@
+.labels { position: absolute; inset: 0; }
+.label { position: absolute; left: 0; top: 0; display: grid; justify-items: center; width: min(11.5rem, var(--gap, 11.5rem)); text-align: center; line-height: 1.2; will-change: transform; cursor: default; }
+.labels[data-tight] { font-size: 0.93em; }
+.label > * { opacity: 0; }
+:root[data-sea="on"] .label > * { opacity: clamp(0, calc((var(--dive, 0) - 0.8 - var(--n) * 0.02) * 12), 1); }
+.label em { font: italic 400 1.22em/1.08 var(--water); text-wrap: balance; }
+.label b { font-weight: 600; font-size: 1.28em; font-variation-settings: "wdth" 106; font-variant-numeric: tabular-nums; }
+.label span { color: color-mix(in srgb, var(--colour) 72%, white); font-weight: 500; font-size: 0.94em; }
+.label small { position: absolute; top: 100%; width: 15rem; margin-top: 0.4rem; padding: 0.6rem 0.8rem; border-radius: 0.5rem; background: var(--cream); color: var(--navy); font-size: 0.86em; line-height: 1.3; opacity: 0 !important; translate: 0 -0.4rem; transition: opacity 0.2s, translate 0.35s; pointer-events: none; z-index: 2; }
+.label:hover small { opacity: 1 !important; translate: 0 0; }
+
+/* Without the scene, flat discs stand in for the weights. */
+:root[data-sea="none"] .labels { display: flex; justify-content: space-evenly; align-items: start; padding: 12vh 0 0; }
+:root[data-sea="none"] .label { position: relative; width: auto; transform: none !important; }
+:root[data-sea="none"] .label > * { opacity: 1; }
+:root[data-sea="none"] .label::before { content: ""; width: 3.6rem; height: calc(var(--discs) * 0.62rem); margin-bottom: 0.7rem; background: repeating-linear-gradient(var(--colour) 0 0.5rem, transparent 0.5rem 0.62rem); }

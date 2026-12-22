@@ -1,0 +1,10 @@
+.log { margin-top: clamp(4rem, 9vh, 7rem); }
+.head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 1.2rem; }
+.head h2 { font: 400 clamp(1.5rem, 2vw, 2.3rem)/1 var(--display); letter-spacing: -0.02em; }
+.log > ol > li { display: grid; grid-template-columns: 9.5rem minmax(0, 1fr) auto; gap: 2rem; padding: 1.4rem 0 1.5rem; border-top: 1.5px solid var(--navy); }
+.log time { font-weight: 600; padding-top: 0.3rem; }
+.log ol p { font: italic 400 1.34em/1.34 var(--water); max-width: 40em; }
+.log li ul { display: flex; flex-wrap: wrap; gap: 0.35rem 1.6rem; margin-top: 0.6rem; font-weight: 500; }
+.log li ul li::before { content: ""; display: inline-block; width: 0.62rem; height: 0.62rem; margin-right: 0.5rem; border-radius: 50%; background: linear-gradient(to top, var(--red) 45%, var(--navy) 0); }
+.log li > span { display: grid; justify-items: end; align-content: start; gap: 0.2rem; padding-top: 0.3rem; color: var(--navy-2); }
+.none { padding-top: 1.2rem; border-top: 1.5px solid var(--navy); }

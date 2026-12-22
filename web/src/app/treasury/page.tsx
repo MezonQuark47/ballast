@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
-import { Providers } from "@/components/Providers";
-import { Desk } from "@/components/Desk";
+import { Desk } from "@/desk/Desk";
+import { Providers } from "@/desk/Providers";
+import { demoNow } from "@/lib/site";
 
-export const metadata: Metadata = { title: "Your treasury | Ballast" };
+export const metadata: Metadata = { title: "Your treasury" };
 
-export default function TreasuryPage() {
-  return <Providers><Desk /></Providers>;
+export default async function TreasuryPage() {
+  return <Providers><Desk demo={await demoNow()} agentIsHere={Boolean(process.env.AGENT_KEY)} /></Providers>;
 }

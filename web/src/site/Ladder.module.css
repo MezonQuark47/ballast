@@ -1,0 +1,25 @@
+.ladder { --bill: var(--red); --payday: #1f7f88; }
+.ladder figcaption { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0.4rem 2rem; margin-bottom: 0.4rem; }
+.ladder figcaption b { font-weight: 600; font-size: 1.12em; }
+.ladder figcaption span { display: flex; align-items: center; gap: 0.5rem; font-size: 0.92em; }
+.ladder figcaption i { width: 0.7rem; height: 0.7rem; border-radius: 50%; background: var(--bill); }
+.ladder figcaption i:not(:first-child) { margin-left: 1rem; background: var(--payday); }
+.plot { position: relative; cursor: crosshair; }
+.plot svg { display: block; overflow: visible; }
+.plot text { font: 500 0.82rem var(--text); fill: var(--navy-2); font-variant-numeric: tabular-nums; }
+.plot .low { font: italic 500 1.12rem var(--water); fill: var(--navy); }
+.grid { stroke: var(--navy); stroke-opacity: 0.14; }
+.area { fill: var(--navy); fill-opacity: 0.09; }
+.line { fill: none; stroke: var(--navy); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.cross { stroke: var(--navy); stroke-opacity: 0.5; }
+.dot { fill: var(--bill); stroke: var(--paper); stroke-width: 2; transition: r 0.15s; }
+.dot[data-kind="payday"] { fill: var(--payday); }
+.tip { position: absolute; z-index: 3; display: grid; width: max-content; padding: 0.6rem 0.9rem 0.7rem; border-radius: 0.5rem; background: var(--navy); color: var(--cream); line-height: 1.3; translate: var(--shift) calc(-100% - 16px); pointer-events: none; }
+.tip b { font-size: 1.25em; font-weight: 600; }
+.tip span { font-size: 0.9em; }
+.ladder details { margin-top: 0.6rem; font-size: 0.92em; }
+.ladder summary { width: fit-content; cursor: pointer; text-decoration: underline; text-underline-offset: 0.24em; }
+.ladder table { margin-top: 0.8rem; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.ladder th { font-weight: 600; text-align: left; }
+.ladder th, .ladder td { padding: 0.28rem 2rem 0.28rem 0; border-bottom: 1px solid rgb(28 35 80 / 0.16); }
+.ladder :is(th, td):nth-child(n + 3) { text-align: right; }

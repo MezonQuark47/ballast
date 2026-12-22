@@ -1,0 +1,5 @@
+.whale { position: fixed; z-index: 1; left: 0; top: 0; display: grid; justify-items: center; width: 15rem; text-align: center; line-height: 1.2; opacity: 0; transition: opacity 0.5s; pointer-events: none; }
+.whale[data-seen="true"] { opacity: 1; }
+.whale em { font: italic 400 1.22em/1.08 var(--water); }
+.whale b { margin-top: 0.1em; font-weight: 600; font-size: 1.28em; }
+.whale span { color: rgb(255 240 217 / 0.82); font-size: 0.94em; }

@@ -1,0 +1,25 @@
+.break { min-height: 100vh; padding: clamp(6rem, 14vh, 10rem) var(--side) clamp(6rem, 14vh, 10rem); }
+.title { max-width: 12em; }
+.intro { max-width: 40em; margin-top: 1.6rem; }
+.stage { display: grid; grid-template-columns: minmax(0, 1.12fr) auto minmax(0, 1fr); margin-top: clamp(3rem, 7vh, 5rem); }
+.orders { border-top: 2px solid rgb(255 240 217 / 0.35); }
+.orders li { border-bottom: 2px solid rgb(255 240 217 / 0.35); }
+.orders button { display: block; width: 100%; padding: 1.02em 0; text-align: left; font: 600 clamp(1.35rem, 2.05vw, 2.4rem)/1.1 var(--text); font-variation-settings: "wdth" 104; letter-spacing: -0.02em; }
+.orders span { display: inline-block; transition: color 0.2s, letter-spacing 0.4s; }
+.orders button:hover:not(:disabled) span { color: var(--hold-2); letter-spacing: -0.005em; }
+.orders [data-tried] span { color: var(--hold-2); }
+
+/* The wall is striped like a harbour barrier. */
+.wall { position: relative; width: clamp(2.6rem, 3.6vw, 4.2rem); margin-right: clamp(2rem, 4vw, 4.5rem); border-radius: 0.4rem; background: repeating-linear-gradient(-45deg, var(--red) 0 2.1rem, var(--cream) 0 4.2rem); display: grid; place-items: center; overflow: hidden; }
+.wall span { padding: 0.9rem 0.3rem; background: var(--navy); color: var(--cream); border-radius: 0.3rem; writing-mode: vertical-rl; rotate: 180deg; font-weight: 600; font-size: 1.05em; white-space: nowrap; }
+.wall[data-hit] { animation: flash 0.9s; }
+@keyframes flash { 0% { filter: brightness(2.1); } }
+
+.answer { display: grid; align-content: center; min-height: 21rem; }
+.answer code { font: 500 1.02em/1.4 ui-monospace, "Cascadia Code", Consolas, monospace; color: rgb(255 240 217 / 0.75); overflow-wrap: anywhere; }
+.wait { font: italic 400 1.6em/1.25 var(--water); max-width: 16em; }
+.stamp { display: block; width: fit-content; margin: 0.35em 0 0.3em -0.04em; font: 400 clamp(2.6rem, 5vw, 6.4rem)/1 var(--display); letter-spacing: -0.035em; color: #ff6a4a; animation: stamp 0.5s cubic-bezier(0.2, 1.4, 0.4, 1); transform-origin: 20% 60%; }
+.words { font-size: 1.32em; line-height: 1.3; max-width: 23em; }
+.answer small { display: block; margin-top: 1rem; font-size: 0.9em; color: rgb(255 240 217 / 0.72); }
+.moral { max-width: 40em; margin-top: clamp(3rem, 7vh, 5rem); }
+@keyframes stamp { from { scale: 2.1; opacity: 0; rotate: -7deg; } 60% { opacity: 1; } }

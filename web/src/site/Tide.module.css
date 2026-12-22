@@ -1,0 +1,19 @@
+.tide { position: relative; z-index: 2; height: 430vh; color: var(--navy); }
+.view { position: sticky; top: 0; height: 100vh; overflow: hidden; background: #fcbf9c; }
+.dry, .wet { position: absolute; inset: 0; }
+.dry { background: linear-gradient(#b7a2dc, #f3aab6 34%, #ffcfa4 72%, #ffdfae); }
+.wet { background: linear-gradient(#0f8f9c, #0a5f78 40%, #073f5c); color: var(--cream); }
+.number { position: absolute; left: var(--side); right: 0; bottom: 9vh; font: 400 12.6vw/0.9 var(--display); letter-spacing: -0.055em; white-space: nowrap; }
+.number small { position: absolute; left: 0.08em; bottom: 100%; margin-bottom: 0.4em; font: 600 1.35rem/1 var(--text); letter-spacing: -0.01em; }
+.number span { display: block; }
+
+.buoy { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; }
+.buoy svg { position: absolute; width: 7rem; left: -3.5rem; top: -4.6rem; }
+.buoy p { position: absolute; left: 4.2rem; top: -4.4rem; display: grid; padding: 0.55rem 1rem 0.65rem; border-radius: 0.5rem; background: var(--cream); color: var(--navy); line-height: 1.2; font-weight: 500; }
+.buoy b { font-size: 1.5em; font-weight: 600; letter-spacing: -0.02em; }
+
+.steps li { position: absolute; left: var(--side); top: 13vh; width: min(39rem, 44vw); padding: 1.7rem 2rem 1.9rem; border-radius: 0.7rem; background: var(--cream); color: var(--navy); opacity: 0; translate: 0 3rem; transition: opacity 0.3s, translate 0.9s cubic-bezier(0.16, 1, 0.3, 1); visibility: hidden; }
+.steps li[data-on] { opacity: 1; translate: 0 0; visibility: visible; transition-delay: 0.12s; }
+.steps h2 { font: 400 clamp(1.8rem, 2.75vw, 3.4rem)/1 var(--display); letter-spacing: -0.03em; }
+.steps p { margin-top: 0.9rem; }
+.steps .source { font-size: 0.9em; color: var(--navy-2); }

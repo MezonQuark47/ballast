@@ -1,0 +1,10 @@
+.title { position: relative; max-width: 11.5em; }
+.rose { position: absolute; top: -4.5rem; right: 13%; width: clamp(22rem, 29vw, 36rem); aspect-ratio: 1; background: url("/chart/rose.svg") center / contain no-repeat; opacity: 0.5; rotate: calc(var(--p, 0) * 150deg - 20deg); }
+
+.top { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: clamp(3rem, 7vw, 8rem); margin: clamp(3rem, 7vh, 5rem) 0 clamp(4rem, 9vh, 7rem); }
+.mandate blockquote { font: 400 clamp(1.5rem, 2.15vw, 2.6rem)/1.28 var(--water); letter-spacing: -0.012em; }
+.mandate blockquote::before { content: open-quote; margin-left: -0.44em; }
+.mandate blockquote::after { content: close-quote; }
+.mandate figcaption { margin-top: 1.4rem; color: var(--navy-2); font-size: 0.94em; }
+.how { display: grid; align-content: start; gap: 1.5rem; padding-top: 0.5rem; }
+.how b { display: block; font-size: 1.22em; font-weight: 600; margin-bottom: 0.15rem; }

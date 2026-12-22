@@ -1,0 +1,45 @@
+.num { white-space: nowrap; font-weight: 600; }
+.num input { min-width: 1.6ch; background: rgb(255 246 230 / 0.9); border: 0; border-bottom: 2.5px solid var(--navy); font: inherit; font-family: var(--text); text-align: right; padding: 0 0.1em; border-radius: 0.2em 0.2em 0 0; }
+.num input:hover { background: #fff; }
+.num input:focus { outline: 0; border-bottom-color: var(--red); background: #fff; }
+.fixed { font-family: var(--text); font-weight: 600; white-space: nowrap; }
+
+.mandate { display: block; width: 100%; font: 400 clamp(1.3rem, 1.55vw, 1.85rem)/1.34 var(--water); letter-spacing: -0.008em; }
+textarea.mandate { min-height: 5.6em; padding: 1rem 1.2rem 1.2rem; resize: none; field-sizing: content; background: rgb(255 246 230 / 0.9); border: 1.5px solid var(--navy); border-radius: 0.3rem; }
+textarea.mandate:focus { outline: 3px solid var(--red); outline-offset: -1px; }
+
+.limits { font: 400 1.3em/1.4 var(--water); }
+.limits li { padding: 0.55rem 0 0.62rem; border-top: 1px solid rgb(28 35 80 / 0.24); }
+.limits li:last-child { border-bottom: 1px solid rgb(28 35 80 / 0.24); }
+.limits .num, .limits .fixed { font-size: 0.94em; }
+
+.vaults { display: grid; gap: 1.7rem; }
+.vaults li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 0.45rem 1.5rem; }
+.vaults h3 { font-weight: 600; font-size: 1.2em; letter-spacing: -0.012em; }
+.cap { white-space: nowrap; }
+.bar { position: relative; grid-column: 1 / -1; height: 1.35rem; }
+.bar i, .bar b { position: absolute; left: 0; top: 0; height: 100%; border-radius: 0 0.28rem 0.28rem 0; transition: width 0.7s cubic-bezier(0.16, 1, 0.3, 1); }
+.bar i { background: rgb(28 35 80 / 0.13); border-right: 2.5px solid var(--navy); }
+.bar b { background: var(--red); min-width: 2px; }
+.about { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0.1rem 1.5rem; color: var(--navy-2); font-size: 0.94em; }
+
+.bills { container-type: inline-size; }
+.bills table { width: 100%; border-collapse: collapse; margin-bottom: 1.1rem; font-variant-numeric: tabular-nums; }
+.bills th { text-align: left; font-weight: 600; font-size: 0.9em; }
+.bills th, .bills td { padding: 0.55rem 1.2rem 0.6rem 0; border-bottom: 1px solid rgb(28 35 80 / 0.24); vertical-align: baseline; }
+.bills td:first-child { font-weight: 600; }
+.bills td small { color: var(--navy-2); margin-left: 0.3rem; }
+.bills :is(th, td):last-child { padding-right: 0; }
+.bills :is(th, td):last-child:not(:first-child) { text-align: right; }
+.empty { max-width: 34em; margin-bottom: 1rem; }
+.bill { display: grid; grid-template-columns: 1.3fr 1fr 1fr 1fr; gap: 1rem 1.3rem; align-items: end; padding: 1.1rem 0 1.3rem; border-bottom: 1px solid rgb(28 35 80 / 0.24); margin-bottom: 1rem; }
+.bill label { display: grid; gap: 0.2rem; font-size: 0.9em; font-weight: 500; min-width: 0; }
+.bill input, .bill select { width: 100%; min-width: 0; padding: 0.35rem 0.45rem 0.4rem; background: rgb(255 246 230 / 0.9); border: 0; border-bottom: 2.5px solid var(--navy); border-radius: 0.2em 0.2em 0 0; font: 500 1.1rem/1.3 var(--text); }
+.bill input:focus, .bill select:focus { outline: 0; border-bottom-color: var(--red); background: #fff; }
+.bill .to { grid-column: 1 / 4; }
+@container (width < 46rem) {
+  .bill { grid-template-columns: 1fr 1fr; }
+  .bill .to { grid-column: 1 / 3; }
+  .bill > button { grid-column: 1 / 3; justify-self: start; }
+}
+.bill > button { justify-self: end; padding-bottom: 0.4rem; }

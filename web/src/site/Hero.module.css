@@ -1,0 +1,8 @@
+.hero { height: 270vh; }
+.view { position: sticky; top: 0; height: 100vh; display: flex; align-items: flex-end; justify-content: space-between; gap: 4rem; padding: 0 var(--side) clamp(2rem, 5.2vh, 4rem); opacity: calc(1 - var(--p, 0) * 6); translate: 0 calc(var(--p, 0) * -40vh); }
+.view::before { content: ""; position: absolute; z-index: -1; inset: 58% 0 0; background: radial-gradient(80% 130% at 12% 100%, rgb(4 34 56 / 0.72), transparent 72%), radial-gradient(50% 90% at 100% 100%, rgb(4 34 56 / 0.5), transparent 75%); }
+.text { max-width: 41rem; animation: rise 1.3s 0.7s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
+.text h1 { font: 600 clamp(1.7rem, 2.45vw, 3rem)/1.08 var(--text); font-variation-settings: "wdth" 112; letter-spacing: -0.022em; }
+.text p { margin-top: 0.9rem; max-width: 33em; }
+.actions { display: flex; align-items: center; gap: 1.8rem; margin-top: 1.6rem; }
+@keyframes rise { from { opacity: 0; translate: 0 2.2rem; } }

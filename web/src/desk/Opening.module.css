@@ -1,0 +1,21 @@
+.opening { display: grid; grid-template-columns: minmax(0, 1fr) clamp(32rem, 43vw, 52rem); align-items: start; }
+.water { position: sticky; top: 0; height: 100vh; overflow: clip; }
+.water > p { position: absolute; left: var(--side); bottom: clamp(1.6rem, 4.5vh, 3.4rem); max-width: 27em; }
+.water input { background: none; border: 0; border-bottom: 2px solid currentColor; font-weight: 600; width: auto; }
+.water input:focus { outline: 0; border-bottom-color: var(--red); }
+
+.paper { min-height: 100vh; padding: clamp(2rem, 6vh, 4rem) clamp(2rem, 3.4vw, 4rem) 4rem calc(clamp(2rem, 3.4vw, 4rem) + 0.8rem); color: var(--navy); background: repeating-linear-gradient(0deg, var(--navy) 0 3.6rem, transparent 0 7.2rem) 0 0 / 0.7rem 100% no-repeat, linear-gradient(var(--navy), var(--navy)) 0.7rem 0 / 1.5px 100% no-repeat, var(--paper); animation: slide 0.9s cubic-bezier(0.16, 1, 0.3, 1); }
+@keyframes slide { from { translate: 100% 0; } }
+.paper h1 { margin: 1.4rem 0 1.6rem; font: 400 clamp(2.2rem, 3.5vw, 4.4rem)/0.99 var(--display); letter-spacing: -0.028em; }
+.paper h2 { margin: 3.2rem 0 1rem; font: 400 clamp(1.35rem, 1.6vw, 1.9rem)/1 var(--display); letter-spacing: -0.02em; }
+.tell textarea { width: 100%; resize: none; min-height: 6em; padding: 0 0 0.8rem; background: none; border: 0; border-bottom: 3px solid var(--navy); font: 400 1.42em/1.34 var(--water); field-sizing: content; }
+.tell textarea::placeholder { font-style: italic; color: var(--navy-2); }
+.tell textarea:focus { outline: 0; border-bottom-color: var(--red); }
+.tell > div { display: flex; align-items: center; gap: 1.6rem; margin: 1.3rem 0 1rem; }
+.paper small { display: block; max-width: 44em; color: var(--navy-2); font-size: 0.9em; }
+
+.form { scroll-margin-top: 2rem; transition: opacity 0.3s; }
+.form[data-busy] { opacity: 0.35; pointer-events: none; }
+.note { margin-top: 2.6rem; padding: 1.1rem 1.4rem 1.2rem; border-radius: 0.9rem 0.9rem 0.9rem 0.15rem; background: var(--navy); color: var(--cream); font: 400 1.22em/1.36 var(--water); }
+.sign { margin-top: 3.4rem; padding-top: 1.6rem; border-top: 1.5px solid var(--navy); display: grid; justify-items: start; gap: 1.1rem; }
+.sign ul { display: grid; gap: 0.2rem; color: #a5270f; font-weight: 500; }
