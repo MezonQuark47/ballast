@@ -1,0 +1,11 @@
+node_modules/
+out/
+cache/
+broadcast/
+.next/
+.env
+.env.local
+keys/
+*.log
+AGENTS.md
+*.tsbuildinfo
